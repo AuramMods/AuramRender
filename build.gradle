@@ -1,0 +1,124 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'org.spongepowered.mixin' version '0.7.38'
+}
+
+version = mod_version
+group = 'art.arcane.auramrender'
+base.archivesName = mod_name
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+jarJar.enable()
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
+}
+
+mixin {
+    add sourceSets.main, 'auramrender.refmap.json'
+    config 'mixins.auramrender.json'
+}
+
+repositories {
+    ivy {
+        name = 'AuramAtmos'
+        url = 'https://github.com/AuramMods/AuramAtmos/releases/download'
+        patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+        metadataSources { artifact() }
+        content { includeModule 'auram.releases', 'AuramAtmos' }
+    }
+    ivy {
+        name = 'Thaumaturge'
+        url = 'https://github.com/AuramMods/Thaumaturge/releases/download'
+        patternLayout { artifact 'v[revision]/[artifact]-[revision]-mc1.20.1-forge.[ext]' }
+        metadataSources { artifact() }
+        content { includeModule 'auram.releases', 'thaumaturge' }
+    }
+    ivy {
+        name = 'Auram pack pinned mods'
+        url = 'https://raw.githubusercontent.com/AuramMods/Auram'
+        patternLayout { artifact '[revision]/minecraft/mods/[artifact].[ext]' }
+        metadataSources { artifact() }
+        content { includeGroup 'auram.pack' }
+    }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+    maven { url = 'https://maven.bawnorton.com/releases' }
+    maven {
+        url = 'https://www.cursemaven.com'
+        content { includeGroup 'curse.maven' }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    implementation(fg.deobf("auram.releases:AuramAtmos:${atmos_version}") { transitive = false })
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    compileOnly(annotationProcessor('com.github.bawnorton.mixinsquared:mixinsquared-common:0.3.8'))
+    implementation(jarJar('com.github.bawnorton.mixinsquared:mixinsquared-forge:0.3.8')) {
+        jarJar.ranged(it, '[0.3.8,)')
+    }
+    compileOnly(annotationProcessor('io.github.llamalad7:mixinextras-common:0.5.0'))
+    implementation(jarJar('io.github.llamalad7:mixinextras-forge:0.5.0')) {
+        jarJar.ranged(it, '[0.5.0,)')
+    }
+
+    compileOnly('auram.pack:swinginglanterns-forge-1.20.1-2.1.3:f891e6134ed8603ec11d499237a11b875f753405') { transitive = false }
+    compileOnly('auram.pack:ShoulderSurfing-Forge-1.20.1-5.3.1:04a262c78f6fba6d3283fa0de5e401b73fecbb62') { transitive = false }
+    compileOnly('auram.pack:twilightforest-1.20.1-4.3.2508-universal:5759f2206e8151a1a501cc2f37cb508ca852dcd8') { transitive = false }
+    compileOnly('maven.modrinth:item-particles:oruu1dyL') { transitive = false }
+    compileOnly(fg.deobf('maven.modrinth:mc2-interactive-foliage:yaV9Jpju') { transitive = false })
+    compileOnly(fg.deobf('maven.modrinth:project-red-core:jhpBRUqn') { transitive = false })
+    compileOnly(fg.deobf('maven.modrinth:project-red-integration:FY2tuztw') { transitive = false })
+    compileOnly(fg.deobf('maven.modrinth:project-red-transmission:Gxifp83B') { transitive = false })
+    compileOnly(fg.deobf('maven.modrinth:cb-multipart:RKOPiW1p') { transitive = false })
+    compileOnly(fg.deobf('maven.modrinth:codechicken-lib:pxajg7Ob') { transitive = false })
+    compileOnly fg.deobf('auram.releases:thaumaturge:1.1.17')
+    compileOnly fg.deobf('curse.maven:lodestone-616457:6213794')
+    compileOnly fg.deobf('curse.maven:selene-499980:7456599')
+    compileOnly(fg.deobf('curse.maven:fbp-renewed-937011:7270667') { transitive = false })
+    compileOnly(fg.deobf('curse.maven:embers-rekindled-300777:7446478') { transitive = false })
+
+    testImplementation 'junit:junit:4.13.2'
+    for (target in ['lucent-493280:4951434', 'dark-mode-everywhere-574123:7204201', 'oculus-581495:6020952']) {
+        compileOnly "curse.maven:${target}"
+        testImplementation "curse.maven:${target}"
+    }
+}
+
+tasks.named('processResources', ProcessResources) {
+    def properties = [mod_id: mod_id, mod_name: mod_name, mod_version: mod_version, atmos_version: atmos_version]
+    inputs.properties properties
+    filesMatching('META-INF/mods.toml') { expand properties }
+}
+
+tasks.named('compileJava', JavaCompile) {
+    options.incremental = false
+    options.encoding = 'UTF-8'
+    outputs.file(layout.buildDirectory.file('tmp/compileJava/compileJava-refmap.json'))
+    outputs.file(layout.buildDirectory.file('tmp/compileJava/compileJava-mappings.tsrg'))
+}
+
+tasks.named('jar', Jar) {
+    archiveClassifier = 'slim'
+    manifest.attributes('Implementation-Title': mod_name, 'Implementation-Version': mod_version,
+            'MixinConfigs': 'mixins.auramrender.json')
+    finalizedBy 'reobfJar'
+}
+
+tasks.named('jarJar') {
+    archiveClassifier = ''
+    manifest.from(tasks.jar.manifest)
+    finalizedBy 'reobfJarJar'
+}
+
+reobf {
+    jarJar {
+        extraMappings.from layout.buildDirectory.file('tmp/compileJava/compileJava-mappings.tsrg')
+    }
+}
+
+tasks.named('assemble') { dependsOn 'reobfJarJar' }
