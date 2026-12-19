@@ -53,6 +53,7 @@
     "rendercost.ParticleQueues",
     "rendercost.EmberDepthMixin",
     "oculus.RenderOrderMixin",
+    "oculus.TransformPatcherMixin",
     "itemparticles.BatchResultMixin",
     "itemparticles.FamilyExecutorMixin",
     "itemparticles.ItemBatcherMixin",
