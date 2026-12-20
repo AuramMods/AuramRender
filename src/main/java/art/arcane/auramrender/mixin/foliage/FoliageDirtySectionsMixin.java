@@ -1,5 +1,6 @@
 package art.arcane.auramrender.mixin.foliage;
 
+import art.arcane.auramrender.client.foliage.FoliageHandoff;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -16,6 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
 @Mixin(targets = "net.karto.mc2.mc2_interactivefoliage.gpu.GpuFoliageRenderer", remap = false)
 abstract class FoliageDirtySectionsMixin {
     @Shadow @Final @Mutable private static Set<Long> DIRTY;
+
+    @Inject(method = {"onSectionAsked(III)V", "onLightChanged(III)V"}, at = @At("HEAD"), cancellable = true, require = 0)
+    private static void auram$ignoreUploadEcho(int sectionX, int sectionY, int sectionZ, CallbackInfo callback) {
+        if (FoliageHandoff.isEcho(sectionX, sectionY, sectionZ)) callback.cancel();
+    }
 
     @Inject(method = "<clinit>", at = @At("TAIL"))
     private static void auram$allowUpdatesDuringSectionScans(CallbackInfo callback) {

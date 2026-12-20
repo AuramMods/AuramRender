@@ -16,6 +16,12 @@ Oculus 1.8.0 looks up a program with no active shader stage, then leaves the las
 
 Only composite, compute and ordinary vanilla transforms qualify. Sodium reads ambient occlusion settings outside the key. Oculus distinguishes vertex alpha from an equal `NEVER, 0` test by identity, so neither can share a cached result.
 
+## Interactive Foliage
+
+MC2 2.3.0 treats terrain redraws as foliage and light updates. With MC2 installed, Render lets Minecraft read biome packets and refresh its tint caches, but skips the final terrain redraw loop if every column has identical biomes. It compares all 64 cells per section using the old and newly decoded palettes. A changed cell, missing chunk, or in-place palette update keeps the full redraw, including neighbors.
+
+When MC2 uploads foliage and asks the terrain renderer to remove its copy, Render ignores the two synchronous callbacks back into MC2 for that same section. This does not clear existing work or change the wind, interaction radius, or mesh budget. To retest, compare **Nearest foliage** in F3+Y over a full 90-second Better Snowy Biomes cycle. Then cross a chunk boundary, walk through grass, and break and replace a plant.
+
 ## Frame diagnostics
 
 In a world with no screen open, hold **F3** and press:

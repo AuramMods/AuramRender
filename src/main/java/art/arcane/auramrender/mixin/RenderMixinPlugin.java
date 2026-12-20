@@ -68,6 +68,8 @@ public final class RenderMixinPlugin implements IMixinConfigPlugin {
             return "com.leclowndu93150.thaumaturge.client.render.blockentity.EldritchObeliskRenderer";
         }
         return switch (mixinClassName) {
+            case "art.arcane.auramrender.mixin.foliage.BiomeRefreshMixin" ->
+                    "net.karto.mc2.mc2_interactivefoliage.gpu.GpuFoliageRenderer";
             case "art.arcane.auramrender.mixin.oculus.TransformPatcherMixin" ->
                     "net.irisshaders.iris.pipeline.transform.TransformPatcher";
             case "art.arcane.auramrender.mixin.mekanism.EnergyCubeShadowMixin" ->
