@@ -16,6 +16,32 @@ Oculus 1.8.0 looks up a program with no active shader stage, then leaves the las
 
 Only composite, compute and ordinary vanilla transforms qualify. Sodium reads ambient occlusion settings outside the key. Oculus distinguishes vertex alpha from an equal `NEVER, 0` test by identity, so neither can share a cached result.
 
+## Frame diagnostics
+
+In a world with no screen open, hold **F3** and press:
+
+| Key | Action |
+| --- | --- |
+| Y | Toggle the profiler. Starts on Frame with GPU queries off; draw and dispatch counters still run. |
+| Left / Right | Change pages without changing the sample. Present covers pacing and Flow. World includes GC and environment work. The remaining pages break out Voxy, Bliss and light transport. |
+| Up | Toggle detailed GL timers. Starts a new window. Timers can themselves change performance. |
+| Down | Freeze the visible window or return to live data. Collection continues behind a frozen view. |
+| Home | Freeze and select the render with the most wall time excluding cap wait. Ties choose the oldest. |
+| Page Up / Page Down | Step backward / forward through real renders. From the rolling view, start at the newest / oldest. The selected time and the window mean are shown side by side. |
+| Enter | Write the displayed window to `debug/auram/frames-*.json` under the game directory. The HUD shows the result. `selectedId` points into `frames` and defaults to `worstId` when no individual frame is selected. |
+
+**Reading the numbers.** A loop runs from one `Minecraft.runTick` entry to the next. A render requires both `GameRenderer.render` and `renderLevel`. FPS is renders divided by the full elapsed window, including loops without a world draw. Flow real, generated and repeated presentations have independent rates. Presentations are counted at completion, not as extra renders. Each interval stores up to 64 events plus uncapped counts; `sourceId` links an available Flow render-start stamp to the producing frame. Missing links remain null. Worker time and presenter time are sums of completed spans observed between drains, not work necessarily requested by that frame.
+
+The HUD updates twice per second using up to five seconds (4,096 loops). The window restarts on toggle, pause/resume, world, output size or context changes and observed pipeline teardown. **Calls** is the invocation count across renders. **Valid** is the number of renders contributing to the mean and nearest-rank p95 (sorted value at `ceil(0.95 * valid)`, counting from one). Repeated calls are summed within a render first. Optional scopes average only renders where observed. Tick, cap wait, limiter and supported GC counters include idle zeroes. The export uses relative nanoseconds; absent lane entries mean no observed activity. The renderer string and mod versions describe the client, not the server or world.
+
+- **Wall less cap wait** subtracts only the union of timed `glfwWaitEventsTimeout` calls inside the FPS limiter from loop cadence. Event handling inside a wait can contribute. The enclosing limiter is shown separately. Swap, driver, queue and synchronization stalls remain in work. Render-thread CPU is a different clock; it excludes descheduled time. GC uses process-wide MXBean counter changes in millisecond resolution, not a measured pause on this thread.
+- **Host spans overlap.** The game renderer includes world rendering. Voxy pipeline is the whole `VoxyRenderSystem.renderOpaque` entry, including setup, `runPipeline` and subsequent work. Its before/after rows bracket that call. The opaque pass is the MDIC renderer, not the entire entry. Plan entries count returned stage-list entries, not unique sections. Resident is the last observed geometry count. Indirect calls are observed GL submissions, not the number of GPU-visible sections. Uploads count Voxy stream allocations and requested bytes. No visibility-buffer readback is performed.
+- **GL estimates** (`~`) are optional, inclusive and not additive. Elapsed queries split parent scopes around children, then include each segment once in its ancestors. They do not measure total GPU busy time. The profiler skips busy timers or a full 512-query pool and polls without waiting. Late results (over two seconds) are a subset of drops. Desktop GL exposes no portable disjoint flag; context changes discard the window. Zero or implausible durations are excluded, including active compute returning zero on GLA. Positive results can still disagree with Metal or exceed wall time. Do not sum lanes, subtract them from wall time or infer utilization.
+- **Coverage.** `-` means not observed (including absent hooks); `count` means executed without timing; `n/a` means unavailable. `+` marks pending and `!` incomplete. The GL footer counts bad, pending and dropped calls for this page, including nested scopes. A render with any missing or rejected call is excluded for that lane. Check valid counts before comparing, especially for short draws. Frozen exports retain the original statuses even if a query resolves later.
+- **Programs.** D/D1… and C/C1… refer to Oculus runtime `deferred` and `composite` wrapper names, not filenames included by those wrappers. The JSON contains the names and purposes. The names apply only to AuramBliss. Other fullscreen and compute hooks stay unclassified. Execution does not prove that optional effects, such as clouds or motion blur, produced pixels. LPV dispatch/draw and RF dispatch rows time host calls; the GL rows cover their enclosing stages. Dimensions are the game window and main target at world render, not every intermediate texture.
+
+**Comparing scenes.** Keep the camera, resolution, weather, time of day, view distance, shader settings, generation, VSync and cap fixed. Let loading settle, then collect several full windows at rest and while turning. Freeze before inspecting or taking screenshots. Compare counts-only with timed windows separately. To check the limiter, repeat a light scene at a cap below its measured throughput and again without that cap. Look for increased wait and cadence, not a predicted FPS gain from subtracting a pass.
+
 ## Build and test
 
 Run `./gradlew clean build --no-daemon` from this checkout. Gradle resolves the pinned public dependencies, runs the unit tests and reobfuscates the jars. Install **`build/libs/AuramRender-1.0.1.jar`**, not the slim jar. The production jar includes MixinExtras and MixinSquared through Forge JarJar. FastAnim's MIT notice ships in `META-INF/licenses/fastanim.txt`.

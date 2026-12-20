@@ -4,6 +4,7 @@ import art.arcane.auram.weather.client.WeatherClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import java.lang.management.ManagementFactory;
+import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ThreadMXBean;
 import art.arcane.auramrender.client.performance.FrameWindow.Frame;
 import org.lwjgl.opengl.GL;
@@ -28,6 +29,8 @@ public final class FrameActivity {
         VAPOR("Vapor · host", 0xff8edef2), WEATHER("Weather · host", 0xff629bff),
         PARTICLES("Particles · host", 0xffe9a1df),
         WORLD("World render · host", 0xff9ed7b5), TICK("Client tick · host", 0xffe6d69c),
+        GC("GC · process ~", 0xffffdb89), FOLIAGE("Nearest foliage", 0xffa8c47d),
+        WIND("LightDust wind", 0xff8edef2), HORIZON("Living Horizon", 0xff9ed7b5),
         SHADOW("Shadows · host", 0xffbea5f7), TERRAIN("Near terrain · host", 0xffa8c47d),
         UPLOAD("Chunk upload · host", 0xffe29390), LOD("Voxy pipeline", 0xff63c4ac),
         ATLAS("Texture tick · host", 0xffdfbc93), PRESENT("Swap + events · host", 0xff96bad7),
@@ -81,7 +84,7 @@ public final class FrameActivity {
             color = 0xff9edcf7;
             gpu = true;
         }
-        boolean always() { return this == TICK || this == LIMIT || this == WAIT; }
+        boolean always() { return this == TICK || this == LIMIT || this == WAIT || this == GC; }
 
         static Lane identify(String name) {
             if (name == null) return null;
@@ -99,6 +102,27 @@ public final class FrameActivity {
     }
     static final FrameWindow window = new FrameWindow();
     private static final ThreadMXBean cpu = ManagementFactory.getThreadMXBean();
+    private static final GarbageCollectorMXBean[] collectors = ManagementFactory.getGarbageCollectorMXBeans()
+            .toArray(GarbageCollectorMXBean[]::new);
+    private static long gcCount, gcMillis;
+    private static void sampleGc() {
+        long count = 0, millis = 0;
+        for (var collector : collectors) {
+            long collections = collector.getCollectionCount(), elapsed = collector.getCollectionTime();
+            if (collections < 0 || elapsed < 0) {
+                count = millis = -1;
+                break;
+            }
+            count += collections;
+            millis += elapsed;
+        }
+        if (frame != null) {
+            boolean known = collectors.length > 0 && gcCount >= 0 && gcMillis >= 0;
+            frame.garbageCollection(known ? count - gcCount : -1, millis - gcMillis);
+        }
+        gcCount = count;
+        gcMillis = millis;
+    }
     private static long nextId;
     private static Thread renderThread;
     private static int width, height;
@@ -185,6 +209,7 @@ public final class FrameActivity {
     }
     static boolean detail() { return detail; }
     static boolean supported() { return supported; }
+    static boolean bliss() { return bliss; }
     static void toggleDetail() {
         detail = !detail;
         clear();
@@ -218,6 +243,7 @@ public final class FrameActivity {
         renderThread = Thread.currentThread();
         long now = System.nanoTime();
         long threadTime = cpuTime();
+        sampleGc();
         if (detail && supported) timers.poll(now);
         var camera = mc.gameRenderer.getMainCamera();
         var pos = camera.getPosition();
@@ -236,6 +262,8 @@ public final class FrameActivity {
         x = pos.x; y = pos.y; z = pos.z;
         yaw = camera.getYRot(); pitch = camera.getXRot();
         frame = new Frame(++nextId, now, threadTime);
+        frame.configuredCap = mc.options.framerateLimit().get();
+        frame.vsync = mc.options.enableVsync().get();
         frame.timed = detail && supported;
         programId = 0;
     }

@@ -1,12 +1,75 @@
 package art.arcane.auramrender.client.performance;
 
 import org.junit.Test;
+import com.google.gson.JsonParser;
+import java.io.StringWriter;
+import java.util.List;
+import java.util.Map;
 import static art.arcane.auramrender.client.performance.FrameActivity.Lane.*;
 import static org.junit.Assert.*;
 
 public class FrameWindowTest {
     private final FrameWindow window = new FrameWindow();
     private static final long MS = 1_000_000L;
+
+    @Test public void selectionPinsOneGenerationAndSkipsNonRenderingLoops() throws Exception {
+        var first = new FrameWindow.Frame(42, 500 * MS, -1);
+        first.add(GAME, 30 * MS);
+        first.add(WORLD, 25 * MS);
+        first.garbageCollection(1, 2);
+        first.timed = true;
+        first.request(FOG);
+        first.flowStart = 501 * MS;
+        window.complete(first, 600 * MS, -1);
+        window.complete(new FrameWindow.Frame(43, 600 * MS, -1), 610 * MS, -1);
+        var last = new FrameWindow.Frame(44, 610 * MS, -1);
+        last.add(GAME, 200 * MS);
+        last.add(WORLD, 100 * MS);
+        last.garbageCollection(-1, -1);
+        last.add(SKY, 0);
+        last.generated = 1;
+        last.events = List.of(new FrameWindow.Present("GENERATED", 620 * MS, 8, 605 * MS, first.flowStart));
+        window.complete(last, 1200 * MS, -1);
+        window.toggleFreeze();
+        var held = window.snapshot();
+        assertEquals(2, held.renders());
+        assertEquals(1, held.get(GC).valid());
+        assertEquals(2 * MS, held.get(GC).p95());
+        assertEquals(-1, window.selected());
+        window.selectWorst();
+        assertEquals(2, window.selected());
+        window.step(-1);
+        assertEquals(0, window.selected());
+        first.resolve(FOG, 50);
+        window.complete(new FrameWindow.Frame(45, 1200 * MS, -1), 2000 * MS, -1);
+        assertSame(held, window.snapshot());
+        var out = new StringWriter();
+        FrameExport.write(out, held, window.selected(), new FrameExport.Context("OpenGL", 1600, 900, true, "elapsed", Map.of()));
+        var data = JsonParser.parseString(out.toString()).getAsJsonObject();
+        assertEquals(42, data.get("selectedId").getAsLong());
+        assertEquals(44, data.get("worstId").getAsLong());
+        assertEquals(2 / .7, data.get("fps").getAsDouble(), 1e-8);
+        var frames = data.getAsJsonArray("frames");
+        var lanes = frames.get(0).getAsJsonObject().getAsJsonObject("lanes");
+        assertFalse(lanes.getAsJsonObject("FOG").has("ns"));
+        assertEquals("pending", lanes.getAsJsonObject("FOG").get("status").getAsString());
+        assertEquals("unavailable", lanes.getAsJsonObject("CPU").get("status").getAsString());
+        assertFalse(lanes.has("OTHER_QUAD"));
+        var end = frames.get(2).getAsJsonObject();
+        assertEquals(110 * MS, end.get("offsetNs").getAsLong());
+        assertEquals("counted", end.getAsJsonObject("lanes").getAsJsonObject("SKY").get("status").getAsString());
+        assertEquals(42, end.getAsJsonArray("presents").get(0).getAsJsonObject().get("sourceId").getAsLong());
+        window.step(1);
+        assertEquals(2, window.selected());
+        window.toggleFreeze();
+        assertEquals(50, window.snapshot().get(FOG).p95());
+        window.selectWorst();
+        window.reset();
+        window.step(1);
+        assertEquals(-1, window.selected());
+        assertFalse(window.frozen());
+        assertNull(window.snapshot());
+    }
 
     @Test public void subtractsOnlyWaitAndKeepsIndependentWorstFrame() {
         var first = new FrameWindow.Frame(1, 0, 0);

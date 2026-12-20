@@ -30,14 +30,16 @@ abstract class FlowTimeMixin {
     @Unique private long auram$submit;
 
     @Inject(method = "swap", at = @At("HEAD"), require = 0)
-    private static void auram$begin(CallbackInfo ci) { auram$flow = FrameActivity.start(); }
+    private static void auram$begin(CallbackInfo ci) {
+        auram$flow = FrameActivity.start();
+        FrameActivity.submitted(auram$source);
+    }
 
     @Inject(method = "swap", at = @At("RETURN"), require = 0)
     private static void auram$end(CallbackInfo ci) { FrameActivity.finish(FLOW, auram$flow); }
 
     @Inject(method = "submit", at = @At("HEAD"), require = 0)
     private void auram$submitBegin(CallbackInfo ci) {
-        FrameActivity.submitted(auram$source);
         auram$submit = FrameActivity.start();
     }
 

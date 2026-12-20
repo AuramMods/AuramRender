@@ -20,7 +20,8 @@ public final class ActivityHud {
     private static final Page[] PAGES = {
             new Page("Frame", WORK, FRAME, WAIT, CPU, TICK, GAME, WORLD, LOD, SHADOW, SWAP, LOD_GPU, LIGHT, FOG),
             new Page("Present", WORK, FRAME, LIMIT, WAIT, BLIT, PRESENT, FLIP, QUEUE, FLOW, ACQUIRE, SUBMIT, SWAP, ASYNC_SWAP, REST),
-            new Page("World", WORLD, TERRAIN, UPLOAD, LOD, SHADOW, PARTICLES, ATLAS, VAPOR, WEATHER, FLOOD),
+            new Page("World", WORLD, TERRAIN, UPLOAD, LOD, SHADOW, PARTICLES, ATLAS, VAPOR, WEATHER, FLOOD,
+                    FOLIAGE, WIND, HORIZON, GC),
             new Page("Voxy host", LOD, PIPELINE, PRIMARY, CAPTURE, UPDATE, TRAVERSE, DEPTH, HIZ, COVERAGE, BUILD, COMMIT, SELECT, MESH),
             new Page("Voxy draws", LOD, PRE_PIPELINE, PIPELINE, POST_PIPELINE, STREAM, BAKERY, OPAQUE,
                     TEMPORAL, TRANSLUCENT, CASTERS, HANDOFF, FINISH, FINALIZE),
@@ -35,6 +36,8 @@ public final class ActivityHud {
     private static int page;
     private static FrameWindow.Snapshot last;
     private static String title, subtitle, note;
+    private static String legend;
+    private static boolean single;
     private static String[][] rows;
 
     private ActivityHud() {}
@@ -49,16 +52,20 @@ public final class ActivityHud {
             return true;
         }
         if (!FrameActivity.enabled()) return false;
-        if (key == GLFW.GLFW_KEY_UP) {
-            if (!repeat) FrameActivity.toggleDetail();
-            last = null;
-            return true;
-        }
-        if (key != GLFW.GLFW_KEY_LEFT && key != GLFW.GLFW_KEY_RIGHT) return false;
-        if (!repeat) {
-            page = Math.floorMod(page + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), PAGES.length);
-            last = null;
-        }
+        var window = FrameActivity.window;
+        Runnable action = switch (key) {
+            case GLFW.GLFW_KEY_LEFT -> () -> page = Math.floorMod(page - 1, PAGES.length);
+            case GLFW.GLFW_KEY_RIGHT -> () -> page = (page + 1) % PAGES.length;
+            case GLFW.GLFW_KEY_UP -> FrameActivity::toggleDetail;
+            case GLFW.GLFW_KEY_DOWN -> window::toggleFreeze;
+            case GLFW.GLFW_KEY_HOME -> window::selectWorst;
+            case GLFW.GLFW_KEY_PAGE_UP -> () -> window.step(-1);
+            case GLFW.GLFW_KEY_PAGE_DOWN -> () -> window.step(1);
+            case GLFW.GLFW_KEY_ENTER -> () -> FrameExport.save(window);
+            default -> null;
+        };
+        if (action == null) return false;
+        if (!repeat) { action.run(); last = null; }
         return true;
     }
 
@@ -73,7 +80,7 @@ public final class ActivityHud {
             last = snapshot;
         }
         var graphics = event.getGuiGraphics();
-        int height = 81 + current.rows.length * 11;
+        int height = 93 + current.rows.length * 11;
         float fit = Math.min(1f, Math.min(graphics.guiWidth() / (float) WIDTH, graphics.guiHeight() / (float) (height + 46)));
         graphics.pose().pushPose();
         graphics.pose().scale(fit, fit, 1);
@@ -83,19 +90,30 @@ public final class ActivityHud {
     }
 
     private static void update(FrameWindow.Snapshot snapshot, Page current) {
-        title = fmt("%s  %d/%d     %.1f FPS    %d renders%s", current.title, page + 1, PAGES.length,
-                snapshot.rate(snapshot.renders()), snapshot.renders(), snapshot.truncated() ? "  limited" :
-                        snapshot.duration() < 4_800_000_000L ? "  warming" : "");
+        var window = FrameActivity.window;
+        single = window.selected() >= 0;
+        var selected = single ? snapshot.timeline().get(window.selected()) : null;
+        String heading = current.title + "  " + (page + 1) + "/" + PAGES.length + "   ";
+        title = heading + fmt("%.1f FPS   %d renders%s", snapshot.rate(snapshot.renders()), snapshot.renders(),
+                window.frozen() ? "  FROZEN" : snapshot.truncated() ? "  limited" :
+                snapshot.duration() < 4_800_000_000L ? "  warming" : "");
         subtitle = snapshot.real() + snapshot.generated() + snapshot.repeated() == 0 ?
                 fmt("%.1f s   |   No Flow presents observed", snapshot.duration() / 1e9) :
                 fmt("%.1f s   |   Presents/s   %.1f real   %.1f gen   %.1f repeat", snapshot.duration() / 1e9,
                 snapshot.rate(snapshot.real()), snapshot.rate(snapshot.generated()), snapshot.rate(snapshot.repeated()));
         rows = new String[current.rows.length][];
         note = "Budget ms   30: 33.33   60: 16.67   240: 4.17";
+        if (single) {
+            title = heading + "FROZEN  #" + selected.id() + (window.selected() == snapshot.worst() ? "   Worst work" : "");
+            subtitle = fmt("%s    Presents: %d real   %d gen   %d repeat", selected.turning() ? "Turning" :
+                    selected.moving() ? "Moving" : "Still", selected.real(), selected.generated(), selected.repeated());
+            note = fmt("#%d vs %.1f s mean   |   %dx%d   %s", selected.id(), snapshot.duration() / 1e9,
+                    selected.renderWidth(), selected.renderHeight(), selected.cap() == 0 ? "No limiter" : "Cap " + selected.cap());
+        }
         if (current.rows[0] == LOD || current.rows[0] == LOD_GPU) {
             long draws = 0, uploads = 0, bytes = 0;
             int resident = -1, targets = -1;
-            for (var sample : snapshot.timeline()) {
+            for (var sample : single ? java.util.List.of(selected) : snapshot.timeline()) {
                 if (!sample.rendered()) continue;
                 draws += sample.indirectDraws();
                 uploads += sample.uploads();
@@ -106,18 +124,41 @@ public final class ActivityHud {
             subtitle = fmt("%d indirect calls   %d uploads   %.1f KiB", draws, uploads, bytes / 1024.0);
             note = "Last resident: " + (resident < 0 ? "-" : resident) + "    Plan entries: " + (targets < 0 ? "-" : targets);
         }
+        int late = 0, drops = 0, pending = 0, bad = 0;
         for (int index = 0; index < current.rows.length; index++) {
-            var stats = snapshot.get(current.rows[index]);
+            var lane = current.rows[index];
+            var stats = snapshot.get(lane);
+            int slot = lane.ordinal();
+            if (lane.gpu) {
+                late += single ? selected.late()[slot] : stats.late();
+                drops += single ? selected.dropped()[slot] : stats.dropped();
+                pending += single ? selected.pending()[slot] : stats.pending();
+                bad += single ? selected.invalid()[slot] + selected.zero()[slot] : stats.invalid() + stats.zero();
+            }
+            if (single) {
+                String state = switch (selected.status(lane)) {
+                    case "inactive" -> "-";
+                    case "unavailable" -> "n/a";
+                    case "counted" -> "count";
+                    default -> selected.status(lane);
+                };
+                rows[index] = new String[]{selected.valid(lane) ? millis(selected.time(lane)) : "-",
+                        stats.valid() == 0 ? "-" : millis(stats.mean()), Integer.toString(selected.calls()[slot]), state};
+                continue;
+            }
             String missing = stats.late() > 0 ? "late" : stats.zero() > 0 ? "zero!" : stats.invalid() > 0 ? "n/a" : stats.dropped() > 0 ? "drop" :
-                    stats.pending() > 0 ? "wait" : stats.calls() > 0 || current.rows[index] == CPU ? "n/a" : "-";
+                    stats.pending() > 0 ? "wait" : lane.gpu && !FrameActivity.detail() && stats.calls() > 0 ? "count" :
+                    stats.calls() > 0 || lane == CPU ? "n/a" : "-";
             rows[index] = new String[]{stats.valid() == 0 ? missing : millis(stats.mean()),
                     stats.valid() == 0 ? "-" : millis(stats.p95()), Integer.toString(stats.calls()),
                     stats.valid() + (stats.invalid() + stats.zero() + stats.dropped() > 0 ? "!" : stats.pending() > 0 ? "+" : "")};
         }
+        legend = bad + pending + drops == 0 ? "~ GL estimate    + pending    ! incomplete" :
+                fmt("~ GL: %d bad!   %d pending+   %d drop (%d late)", bad, pending, drops, late);
     }
 
     private static String fmt(String format, Object... args) { return String.format(Locale.ROOT, format, args); }
-    private static String millis(double nanos) { return fmt("%.2f", nanos / 1e6); }
+    private static String millis(double nanos) { return nanos > 0 && nanos < 5000 ? "<0.01" : fmt("%.2f", nanos / 1e6); }
 
     private static void draw(GuiGraphics graphics, Page current, int height) {
         var font = Minecraft.getInstance().font;
@@ -125,15 +166,20 @@ public final class ActivityHud {
         graphics.drawString(font, title, 9, 8, 0xf1f7ff);
         graphics.drawString(font, subtitle, 9, 20, 0xb9c8d9);
         graphics.fill(4, 31, WIDTH - 4, 42, 0xff253548);
-        row(graphics, 33, "ms / render", new String[]{"Mean", "p95", "Calls", "Valid"}, 0xdce8f9);
+        if (single) row(graphics, 33, "Selected ms", new String[]{"Time", "Mean", "Calls", "State"}, 0xdce8f9);
+        else row(graphics, 33, "ms / render", new String[]{"Mean", "p95", "Calls", "Valid"}, 0xdce8f9);
         int top = 45;
         for (int index = 0; index < rows.length; index++, top += 11) {
             var lane = current.rows[index];
             row(graphics, top, (lane.gpu ? "~ " : "") + lane.label, rows[index], lane.color);
         }
-        graphics.drawString(font, note, 9, top, 0xa4b4c7);
-        graphics.drawString(font, "F3 + Left/Right: page    Up: GPU " + (!FrameActivity.detail() ? "OFF" : FrameActivity.supported() ? "ON" : "N/A"), 9, top + 11, 0xc5d5e6);
-        graphics.drawString(font, "~ GL estimate    + pending    ! incomplete", 9, top + 22, 0xb9c8d9);
+        String status = FrameExport.status();
+        graphics.drawString(font, status == null ? note : status, 9, top, status == null ? 0xa4b4c7 : 0x80efd1);
+        graphics.drawString(font, legend, 9, top + 11, 0xb9c8d9);
+        String gpu = !FrameActivity.detail() ? "OFF" : FrameActivity.supported() ? "ON" : "N/A";
+        graphics.drawString(font, "F3 + Left/Right: page    Up: GPU " + gpu + "    Down: " +
+                (FrameActivity.window.frozen() ? "resume" : "freeze"), 9, top + 22, 0xc5d5e6);
+        graphics.drawString(font, "F3 + Home: worst work   PgUp/Dn: frame   Enter: save", 9, top + 33, 0xc5d5e6);
     }
 
     private static void row(GuiGraphics graphics, int top, String label, String[] values, int color) {

@@ -13,7 +13,8 @@ final class FrameWindow {
     private static final Lane[] LANES = Lane.values();
     private final ArrayDeque<Frame> history = new ArrayDeque<>();
     private long publishAt, truncatedUntil;
-    private Snapshot published;
+    private Snapshot published, frozen;
+    private int selected = -1;
 
     record Present(String kind, long time, long source, long submitted, long renderStart) {}
 
@@ -34,7 +35,8 @@ final class FrameWindow {
         int real, generated, repeated;
         long flowStart;
         List<Present> events = List.of();
-        int cap;
+        int cap, configuredCap;
+        boolean vsync;
         boolean timed;
         private int waitDepth;
         private long waitFrom;
@@ -54,6 +56,11 @@ final class FrameWindow {
         }
 
         boolean hasFlow() { return calls[FLOW.ordinal()] != 0; }
+
+        void garbageCollection(long count, long millis) {
+            if (count < 0 || millis < 0) invalid[GC.ordinal()]++;
+            else add(GC, millis * 1_000_000L, (int) count);
+        }
 
         void add(Lane lane, long nanos) {
             add(lane, nanos, 1);
@@ -95,7 +102,7 @@ final class FrameWindow {
             if (published == null) published = new Sample(id, start, ns.clone(), calls.clone(), pending.clone(), invalid.clone(),
                     dropped.clone(), late.clone(), zero.clone(), timed, uploads, uploadBytes, indirectDraws,
                     resident, targets, renderWidth, renderHeight,
-                    real, generated, repeated, flowStart, events, cap, moving, turning, wet);
+                    real, generated, repeated, flowStart, events, cap, configuredCap, vsync, moving, turning, wet);
             return published;
         }
     }
@@ -104,9 +111,20 @@ final class FrameWindow {
                   int[] dropped, int[] late, int[] zero, boolean timed, int uploads, long uploadBytes, int indirectDraws,
                   int resident, int targets, int renderWidth, int renderHeight,
                   int real, int generated, int repeated, long flowStart, List<Present> events,
-                  int cap, boolean moving, boolean turning, boolean wet) {
+                  int cap, int configuredCap, boolean vsync, boolean moving, boolean turning, boolean wet) {
         long time(Lane lane) { return ns[lane.ordinal()]; }
         boolean rendered() { return calls[WORLD.ordinal()] > 0 && calls[GAME.ordinal()] > 0; }
+        String status(Lane lane) {
+            int index = lane.ordinal();
+            if (valid(lane)) return "ok";
+            if (late[index] > 0) return "late";
+            if (dropped[index] > 0) return "dropped";
+            if (invalid[index] > 0) return "invalid";
+            if (zero[index] > 0) return "zero";
+            if (pending[index] > 0) return "pending";
+            if (lane == CPU) return "unavailable";
+            return calls[index] == 0 ? "inactive" : "counted";
+        }
         boolean valid(Lane lane) {
             int index = lane.ordinal();
             return (!lane.gpu || timed) && pending[index] == 0 && invalid[index] == 0 && dropped[index] == 0 && zero[index] == 0
@@ -124,11 +142,34 @@ final class FrameWindow {
 
     void reset() {
         history.clear();
-        published = null;
+        published = frozen = null;
+        selected = -1;
         publishAt = truncatedUntil = 0;
     }
 
-    Snapshot snapshot() { return published; }
+    Snapshot snapshot() { return frozen == null ? published : frozen; }
+    boolean frozen() { return frozen != null; }
+    int selected() { return selected; }
+
+    void toggleFreeze() {
+        frozen = frozen == null ? published : null;
+        selected = -1;
+    }
+
+    void selectWorst() {
+        if (snapshot() == null || snapshot().renders() == 0) return;
+        frozen = snapshot();
+        selected = frozen.worst();
+    }
+
+    void step(int direction) {
+        if (snapshot() == null || snapshot().renders() == 0) return;
+        frozen = snapshot();
+        var frames = frozen.timeline();
+        if (selected == -1) selected = direction < 0 ? 0 : frames.size() - 1;
+        do { selected = Math.floorMod(selected + direction, frames.size()); }
+        while (!frames.get(selected).rendered());
+    }
 
     void complete(Frame frame, long now, long cpuEnd) {
         frame.close(now, cpuEnd);
