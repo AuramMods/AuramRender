@@ -1,6 +1,8 @@
 package art.arcane.auramrender.client.performance;
 
 import art.arcane.auram.weather.client.WeatherClient;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import java.lang.management.ManagementFactory;
@@ -194,6 +196,7 @@ public final class FrameActivity {
     private static int programId;
     private static long context;
     private static boolean detail, supported;
+    private static boolean irisUnavailable;
     private static Frame frame;
     private static boolean enabled;
     private static Object world;
@@ -210,6 +213,18 @@ public final class FrameActivity {
     static boolean detail() { return detail; }
     static boolean supported() { return supported; }
     static boolean bliss() { return bliss; }
+    static boolean isBliss(boolean inUse, String pack) {
+        return inUse && ("AuramBliss".equalsIgnoreCase(pack) || "AuramBliss.zip".equalsIgnoreCase(pack));
+    }
+    private static boolean activeBliss() {
+        if (irisUnavailable) return false;
+        try {
+            return isBliss(IrisApi.getInstance().isShaderPackInUse(), Iris.getCurrentPackName());
+        } catch (LinkageError unavailable) {
+            irisUnavailable = true;
+            return false;
+        }
+    }
     static void toggleDetail() {
         detail = !detail;
         clear();
@@ -226,7 +241,7 @@ public final class FrameActivity {
         if (!enabled) return;
         var mc = Minecraft.getInstance();
         int newWidth = mc.getWindow().getWidth(), newHeight = mc.getWindow().getHeight();
-        boolean newBliss = art.arcane.auram.weather.client.WeatherTexture.isAuramBliss();
+        boolean newBliss = activeBliss();
         long newContext = GLFW.glfwGetCurrentContext();
         if (mc.level != world || mc.isPaused() != paused || width != newWidth || height != newHeight
                 || bliss != newBliss || context != newContext) clear();

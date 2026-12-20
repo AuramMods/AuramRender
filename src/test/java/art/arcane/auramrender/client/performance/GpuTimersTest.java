@@ -20,6 +20,14 @@ public class GpuTimersTest implements GpuTimers.Clock {
     public long read(int id) { return results.get(id); }
     public void delete(int id) { deleted++; }
 
+    @Test public void selectedBlissIsNotActiveOnTheVanillaPipeline() {
+        assertFalse(FrameActivity.isBliss(false, "AuramBliss"));
+        assertFalse(FrameActivity.isBliss(true, null));
+        assertFalse(FrameActivity.isBliss(true, "OtherBliss"));
+        assertTrue(FrameActivity.isBliss(true, "AuramBliss"));
+        assertTrue(FrameActivity.isBliss(true, "aurambliss.ZIP"));
+    }
+
     @Test public void onlyLabelsBlissOnTheMatchingExecutionPath() {
         assertEquals(FOG, identify("world0/composite3"));
         assertEquals(OTHER_QUAD, executed(false, false, FOG));
