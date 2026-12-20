@@ -77,9 +77,10 @@ final class FrameExport {
         var json = new JsonWriter(output);
         var frames = snapshot.timeline();
         long origin = frames.get(0).start();
-        json.beginObject().name("schema").value(1).name("units").value("ns, bytes, pixels, rates/s")
+        json.beginObject().name("schema").value(1).name("units").value("ns, percent, bytes, pixels, rates/s")
                 .name("boundary").value("runTick start to next start; WORK = FRAME - WAIT")
                 .name("statistics").value("sum calls per world render, mean and nearest-rank p95 on valid renders")
+                .name("percentBasis").value("100 * lane ns / same render FRAME ns, before averaging; lanes overlap")
                 .name("renderer").value(context.renderer).name("windowWidth").value(context.width)
                 .name("windowHeight").value(context.height).name("auramBliss").value(context.bliss)
                 .name("gpuTimers").value(context.timers).name("versions").beginObject();
@@ -98,7 +99,8 @@ final class FrameExport {
             json.name("valid").value(stats.valid()).name("calls").value(stats.calls())
                     .name("pending").value(stats.pending()).name("invalid").value(stats.invalid())
                     .name("zero").value(stats.zero()).name("dropped").value(stats.dropped()).name("late").value(stats.late());
-            if (stats.valid() > 0) json.name("meanNs").value(stats.mean()).name("p95Ns").value(stats.p95());
+            if (stats.valid() > 0) json.name("meanNs").value(stats.mean()).name("p95Ns").value(stats.p95())
+                    .name("meanPercent").value(stats.meanPercent()).name("p95Percent").value(stats.p95Percent());
             json.endObject();
         }
         json.endObject().name("frames").beginArray();
@@ -147,7 +149,7 @@ final class FrameExport {
             int index = lane.ordinal();
             if (sample.calls()[index] == 0 && !lane.always() && lane != Lane.CPU) continue;
             json.name(lane.name()).beginObject().name("calls").value(sample.calls()[index]).name("status").value(sample.status(lane));
-            if (sample.valid(lane)) json.name("ns").value(sample.time(lane));
+            if (sample.valid(lane)) json.name("ns").value(sample.time(lane)).name("percent").value(sample.percent(lane));
             if (sample.invalid()[index] > 0) json.name("invalid").value(sample.invalid()[index]);
             if (sample.pending()[index] > 0) json.name("pending").value(sample.pending()[index]);
             if (sample.zero()[index] > 0) json.name("zero").value(sample.zero()[index]);

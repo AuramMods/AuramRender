@@ -24,21 +24,27 @@ When MC2 uploads foliage and asks the terrain renderer to remove its copy, Rende
 
 ## Frame diagnostics
 
+Run **`/auram gpubench`** to toggle expensive per-pass GL timers, or add `on`, `off` or `toggle`. Forge handles this command locally, including on multiplayer servers. It needs no server permission. Timers start **off**, keep recording with the HUD hidden, and stop when you turn them off, disconnect or leave the save. Profiling can lower FPS. Opening F3+Y alone does not start the timers.
+
 In a world with no screen open, hold **F3** and press:
 
 | Key | Action |
 | --- | --- |
-| Y | Toggle the profiler. Starts on Frame with GPU queries off; draw and dispatch counters still run. |
+| Y | Show or hide the profiler. Opens on Frame. With timers off it still counts draws and dispatches while visible. |
 | Left / Right | Change pages without changing the sample. Present covers pacing and Flow. World includes GC and environment work. The remaining pages break out Voxy, Bliss and light transport. |
-| Up | Toggle detailed GL timers. Starts a new window. Timers can themselves change performance. |
+| Up | Toggle the same session benchmark while the HUD is visible. Changing timer mode starts a new window. |
 | Down | Freeze the visible window or return to live data. Collection continues behind a frozen view. |
 | Home | Freeze and select the render with the most wall time excluding cap wait. Ties choose the oldest. |
-| Page Up / Page Down | Step backward / forward through real renders. From the rolling view, start at the newest / oldest. The selected time and the window mean are shown side by side. |
+| Page Up / Page Down | Step backward / forward through real renders. From the rolling view, start at the newest / oldest. Compare that frame’s percentage with the window mean. |
 | Enter | Write the displayed window to `debug/auram/frames-*.json` under the game directory. The HUD shows the result. `selectedId` points into `frames` and defaults to `worstId` when no individual frame is selected. |
 
 **Reading the numbers.** A loop runs from one `Minecraft.runTick` entry to the next. A render requires both `GameRenderer.render` and `renderLevel`. FPS is renders divided by the full elapsed window, including loops without a world draw. Flow real, generated and repeated presentations have independent rates. Presentations are counted at completion, not as extra renders. Each interval stores up to 64 events plus uncapped counts; `sourceId` links an available Flow render-start stamp to the producing frame. Missing links remain null. Worker time and presenter time are sums of completed spans observed between drains, not work necessarily requested by that frame.
 
-The HUD updates twice per second using up to five seconds (4,096 loops). The window restarts on toggle, pause/resume, world, output size or context changes and observed pipeline teardown. **Calls** is the invocation count across renders. **Valid** is the number of renders contributing to the mean and nearest-rank p95 (sorted value at `ceil(0.95 * valid)`, counting from one). Repeated calls are summed within a render first. Optional scopes average only renders where observed. Tick, cap wait, limiter and supported GC counters include idle zeroes. The export uses relative nanoseconds; absent lane entries mean no observed activity. The renderer string and mod versions describe the client, not the server or world.
+The HUD updates twice per second using up to five seconds (4,096 loops). **100% is one real render interval, including cap wait.** Each row sums repeated calls in that render, divides by that same interval, then computes the mean and nearest-rank p95 of those percentages. For example, 25% cap wait leaves 75% wall time in work. Nested rows overlap. Optional scopes average only renders where observed. Tick, cap wait, limiter and supported GC counters include idle zeroes.
+
+**Calls** counts invocations. **Valid** counts renders contributing to the mean and p95 (sorted value at `ceil(0.95 * valid)`, counting from one). The window restarts on collection or timer changes, pause/resume, world, output size or context changes and observed pipeline teardown. Exports include both percentages and raw nanoseconds; absent lane entries mean no observed activity. The renderer string and mod versions describe the client, not the server or world.
+
+**Normal F3 / BetterF3** shows the rolling one-second mean of Minecraft’s completed GPU usage readings, counting each profile once and limiting each reading to 100%. This is Minecraft’s estimate, not a hardware utilization counter. When both F3 and the bench are active, F3 gets every third render for its whole-frame query. The other two can time individual passes. All three still record host spans and draw counts.
 
 - **Wall less cap wait** subtracts only the union of timed `glfwWaitEventsTimeout` calls inside the FPS limiter from loop cadence. Event handling inside a wait can contribute. The enclosing limiter is shown separately. Swap, driver, queue and synchronization stalls remain in work. Render-thread CPU is a different clock; it excludes descheduled time. GC uses process-wide MXBean counter changes in millisecond resolution, not a measured pause on this thread.
 - **Host spans overlap.** The game renderer includes world rendering. Voxy pipeline is the whole `VoxyRenderSystem.renderOpaque` entry, including setup, `runPipeline` and subsequent work. Its before/after rows bracket that call. The opaque pass is the MDIC renderer, not the entire entry. Plan entries count returned stage-list entries, not unique sections. Resident is the last observed geometry count. Indirect calls are observed GL submissions, not the number of GPU-visible sections. Uploads count Voxy stream allocations and requested bytes. No visibility-buffer readback is performed.

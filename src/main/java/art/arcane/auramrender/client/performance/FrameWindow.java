@@ -57,6 +57,12 @@ final class FrameWindow {
 
         boolean hasFlow() { return calls[FLOW.ordinal()] != 0; }
 
+        boolean reserveDebugTimer() {
+            if (timed && id % 3 != 0) return false;
+            timed = false;
+            return true;
+        }
+
         void garbageCollection(long count, long millis) {
             if (count < 0 || millis < 0) invalid[GC.ordinal()]++;
             else add(GC, millis * 1_000_000L, (int) count);
@@ -113,6 +119,7 @@ final class FrameWindow {
                   int real, int generated, int repeated, long flowStart, List<Present> events,
                   int cap, int configuredCap, boolean vsync, boolean moving, boolean turning, boolean wet) {
         long time(Lane lane) { return ns[lane.ordinal()]; }
+        double percent(Lane lane) { return 100.0 * time(lane) / time(FRAME); }
         boolean rendered() { return calls[WORLD.ordinal()] > 0 && calls[GAME.ordinal()] > 0; }
         String status(Lane lane) {
             int index = lane.ordinal();
@@ -132,7 +139,8 @@ final class FrameWindow {
         }
     }
 
-    record Stats(double mean, long p95, int valid, int calls, int pending, int invalid, int dropped, int late, int zero) {}
+    record Stats(double mean, long p95, double meanPercent, double p95Percent,
+                 int valid, int calls, int pending, int invalid, int dropped, int late, int zero) {}
 
     record Snapshot(List<Sample> timeline, Stats[] stats, int renders, int real, int generated, int repeated,
                     long duration, int worst, boolean truncated) {
@@ -172,6 +180,7 @@ final class FrameWindow {
     }
 
     void complete(Frame frame, long now, long cpuEnd) {
+        if (now <= frame.start) return;
         frame.close(now, cpuEnd);
         while (!history.isEmpty() && history.getFirst().start < now - WINDOW) history.removeFirst();
         if (history.size() == CAPACITY) truncatedUntil = history.removeFirst().start + WINDOW;
@@ -191,9 +200,11 @@ final class FrameWindow {
         }
         Stats[] stats = new Stats[LANES.length];
         long[] values = new long[renders];
+        double[] percents = new double[renders];
         for (Lane lane : LANES) {
             int count = 0, calls = 0, pending = 0, invalid = 0, dropped = 0, late = 0, zero = 0;
             long sum = 0;
+            double percentSum = 0;
             int index = lane.ordinal();
             for (Sample sample : samples) {
                 if (!sample.rendered()) continue;
@@ -204,12 +215,17 @@ final class FrameWindow {
                 late += sample.late[index];
                 zero += sample.zero[index];
                 if (!sample.valid(lane)) continue;
+                percents[count] = sample.percent(lane);
+                percentSum += percents[count];
                 values[count++] = sample.time(lane);
                 sum += sample.time(lane);
             }
             Arrays.sort(values, 0, count);
-            stats[index] = new Stats(count == 0 ? 0 : (double) sum / count,
-                    count == 0 ? 0 : values[count - 1 - count / 20], count, calls, pending, invalid, dropped, late, zero);
+            Arrays.sort(percents, 0, count);
+            int rank = count - 1 - count / 20;
+            stats[index] = new Stats(count == 0 ? 0 : (double) sum / count, count == 0 ? 0 : values[rank],
+                    count == 0 ? 0 : percentSum / count, count == 0 ? 0 : percents[rank],
+                    count, calls, pending, invalid, dropped, late, zero);
         }
         published = new Snapshot(samples, stats, renders, real, generated, repeated,
                 now - samples.get(0).start, worst, now < truncatedUntil);

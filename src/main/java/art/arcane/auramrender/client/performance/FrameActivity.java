@@ -205,10 +205,11 @@ public final class FrameActivity {
 
     private FrameActivity() {}
     public static boolean enabled() { return enabled; }
+    static boolean collecting() { return enabled || detail; }
     public static void toggle() {
         enabled = !enabled;
-        detail = false;
-        clear();
+        if (!detail) clear();
+        else if (window.frozen()) window.toggleFreeze();
     }
     static boolean detail() { return detail; }
     static boolean supported() { return supported; }
@@ -225,9 +226,17 @@ public final class FrameActivity {
             return false;
         }
     }
-    static void toggleDetail() {
-        detail = !detail;
+    static void setDetail(boolean active) {
+        if (detail == active) return;
+        detail = active;
         clear();
+    }
+    static void disconnect() {
+        enabled = detail = false;
+        clear();
+    }
+    public static boolean reserveDebugTimer() {
+        return frame == null || frame.reserveDebugTimer();
     }
     public static void clear() {
         frame = null;
@@ -238,7 +247,7 @@ public final class FrameActivity {
         world = null;
     }
     public static void frameStart() {
-        if (!enabled) return;
+        if (!collecting()) return;
         var mc = Minecraft.getInstance();
         int newWidth = mc.getWindow().getWidth(), newHeight = mc.getWindow().getHeight();
         boolean newBliss = activeBliss();

@@ -43,6 +43,7 @@
     "embeddium.MeshRenderLayersMixin",
     "terramity.ChthonianVoidRendererMixin",
     "performance.FrameStartMixin",
+    "performance.DebugGpuMixin",
     "performance.PacingMixin",
     "performance.FlowTimeMixin",
     "performance.OutputTimeMixin",

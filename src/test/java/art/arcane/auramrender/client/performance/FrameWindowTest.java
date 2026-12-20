@@ -52,6 +52,12 @@ public class FrameWindowTest {
         var frames = data.getAsJsonArray("frames");
         var lanes = frames.get(0).getAsJsonObject().getAsJsonObject("lanes");
         assertFalse(lanes.getAsJsonObject("FOG").has("ns"));
+        assertFalse(lanes.getAsJsonObject("FOG").has("percent"));
+        assertEquals(30, lanes.getAsJsonObject("GAME").get("percent").getAsDouble(), 0);
+        var game = data.getAsJsonObject("lanes").getAsJsonObject("GAME");
+        assertEquals((30 + 20000.0 / 590) / 2, game.get("meanPercent").getAsDouble(), 1e-8);
+        assertEquals(20000.0 / 590, game.get("p95Percent").getAsDouble(), 1e-8);
+        assertEquals(115 * MS, game.get("meanNs").getAsDouble(), 0);
         assertEquals("pending", lanes.getAsJsonObject("FOG").get("status").getAsString());
         assertEquals("unavailable", lanes.getAsJsonObject("CPU").get("status").getAsString());
         assertFalse(lanes.has("OTHER_QUAD"));
@@ -94,6 +100,11 @@ public class FrameWindowTest {
         window.complete(next, 600 * MS, -1);
         var view = window.snapshot();
         assertEquals(270 * MS, view.get(WORK).mean(), 0);
+        assertEquals(70, view.get(WORK).meanPercent(), 0);
+        assertEquals(30, view.get(WAIT).meanPercent(), 0);
+        assertEquals(23.5, view.get(GAME).meanPercent(), 0);
+        assertEquals(10.5, view.get(TICK).meanPercent(), 0);
+        assertEquals(21, view.get(TICK).p95Percent(), 0);
         assertEquals(300 * MS, view.get(FRAME).mean(), 0);
         assertEquals(2 / 0.6, view.rate(view.renders()), 0.0001);
         assertEquals(5, view.rate(view.generated()), 0);
@@ -103,6 +114,29 @@ public class FrameWindowTest {
         assertEquals(10.5 * MS, view.get(TICK).mean(), 0);
         assertEquals(0, view.timeline().get(view.worst()).time(TICK));
         assertEquals(40 * MS, view.timeline().get(0).time(WORK));
+    }
+
+    @Test public void percentilesRankSharesNotDurationsAndExcludeUntimedDraws() {
+        var first = new FrameWindow.Frame(1, 0, 0);
+        first.add(GAME, 90 * MS);
+        first.add(WORLD, 85 * MS);
+        first.timed = true;
+        first.request(FOG);
+        window.complete(first, 100 * MS, 0);
+        assertEquals(0, window.snapshot().get(FOG).valid());
+        first.resolve(FOG, 20 * MS);
+        var next = new FrameWindow.Frame(2, 100 * MS, 0);
+        next.add(GAME, 100 * MS);
+        next.add(WORLD, 95 * MS);
+        next.add(FOG, 0);
+        window.complete(next, 600 * MS, 0);
+        var view = window.snapshot();
+        assertEquals(100 * MS, view.get(GAME).p95());
+        assertEquals(90, view.get(GAME).p95Percent(), 0);
+        assertEquals(55, view.get(GAME).meanPercent(), 0);
+        assertEquals(2, view.get(FOG).calls());
+        assertEquals(1, view.get(FOG).valid());
+        assertEquals(20, view.get(FOG).meanPercent(), 0);
     }
 
     @Test public void nearestRankStablePublicationExpiryAndReset() {

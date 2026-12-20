@@ -1,15 +1,23 @@
 package art.arcane.auramrender.client.performance;
 
 import art.arcane.auramrender.AuramRender;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Locale;
+import java.util.function.Consumer;
 
 import static art.arcane.auramrender.client.performance.FrameActivity.Lane;
 import static art.arcane.auramrender.client.performance.FrameActivity.Lane.*;
@@ -18,8 +26,8 @@ import static art.arcane.auramrender.client.performance.FrameActivity.Lane.*;
 public final class ActivityHud {
     private record Page(String title, Lane... rows) {}
     private static final Page[] PAGES = {
-            new Page("Frame", WORK, FRAME, WAIT, CPU, TICK, GAME, WORLD, LOD, SHADOW, SWAP, LOD_GPU, LIGHT, FOG),
-            new Page("Present", WORK, FRAME, LIMIT, WAIT, BLIT, PRESENT, FLIP, QUEUE, FLOW, ACQUIRE, SUBMIT, SWAP, ASYNC_SWAP, REST),
+            new Page("Frame", WORK, WAIT, CPU, TICK, GAME, WORLD, LOD, SHADOW, SWAP, LOD_GPU, LIGHT, FOG),
+            new Page("Present", WORK, LIMIT, WAIT, BLIT, PRESENT, FLIP, QUEUE, FLOW, ACQUIRE, SUBMIT, SWAP, ASYNC_SWAP, REST),
             new Page("World", WORLD, TERRAIN, UPLOAD, LOD, SHADOW, PARTICLES, ATLAS, VAPOR, WEATHER, FLOOD,
                     FOLIAGE, WIND, HORIZON, GC),
             new Page("Voxy host", LOD, PIPELINE, PRIMARY, CAPTURE, UPDATE, TRAVERSE, DEPTH, HIZ, COVERAGE, BUILD, COMMIT, SELECT, MESH),
@@ -32,7 +40,7 @@ public final class ActivityHud {
             new Page("Light + GL ~", SHADOW, SHADOW_GPU, OCCUPANCY, OCCUPANCY_GPU, FLOOD, FLOOD_GPU, RF, RF_GPU,
                     LPV_COMPUTE, LPV_RASTER, RF_COMPUTE, COMPUTE, LPV_DISPATCH, SETUP, OTHER_COMPUTE)
     };
-    private static final int WIDTH = 302;
+    private static final int WIDTH = 320;
     private static int page;
     private static FrameWindow.Snapshot last;
     private static String title, subtitle, note;
@@ -41,6 +49,39 @@ public final class ActivityHud {
     private static String[][] rows;
 
     private ActivityHud() {}
+
+    @SubscribeEvent
+    public static void commands(RegisterClientCommandsEvent event) {
+        register(event.getDispatcher(), message -> Minecraft.getInstance().gui.getChat().addMessage(Component.literal(message)));
+    }
+
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher, Consumer<String> feedback) {
+        var usage = Commands.argument("usage", StringArgumentType.greedyString()).executes(context -> {
+            feedback.accept("Usage: /auram gpubench [on|off|toggle]");
+            return 0;
+        }).build();
+        dispatcher.register(Commands.literal("auram").then(Commands.literal("gpubench")
+                .executes(context -> bench(!FrameActivity.detail(), feedback))
+                .then(Commands.literal("toggle").executes(context -> bench(!FrameActivity.detail(), feedback)).then(usage))
+                .then(Commands.literal("on").executes(context -> bench(true, feedback)).then(usage))
+                .then(Commands.literal("off").executes(context -> bench(false, feedback)).then(usage))
+                .then(usage)));
+    }
+
+    private static int bench(boolean active, Consumer<String> feedback) {
+        FrameActivity.setDetail(active);
+        last = null;
+        feedback.accept(active ? "GPU bench ON until disconnect. F3+Y shows results. Timers can lower FPS."
+                : "GPU bench OFF. Detailed timers stopped.");
+        return 1;
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        FrameActivity.disconnect();
+        last = null;
+        page = 0;
+    }
 
     public static boolean key(int key, boolean repeat) {
         if (key == GLFW.GLFW_KEY_Y) {
@@ -56,7 +97,7 @@ public final class ActivityHud {
         Runnable action = switch (key) {
             case GLFW.GLFW_KEY_LEFT -> () -> page = Math.floorMod(page - 1, PAGES.length);
             case GLFW.GLFW_KEY_RIGHT -> () -> page = (page + 1) % PAGES.length;
-            case GLFW.GLFW_KEY_UP -> FrameActivity::toggleDetail;
+            case GLFW.GLFW_KEY_UP -> () -> FrameActivity.setDetail(!FrameActivity.detail());
             case GLFW.GLFW_KEY_DOWN -> window::toggleFreeze;
             case GLFW.GLFW_KEY_HOME -> window::selectWorst;
             case GLFW.GLFW_KEY_PAGE_UP -> () -> window.step(-1);
@@ -102,7 +143,7 @@ public final class ActivityHud {
                 fmt("%.1f s   |   Presents/s   %.1f real   %.1f gen   %.1f repeat", snapshot.duration() / 1e9,
                 snapshot.rate(snapshot.real()), snapshot.rate(snapshot.generated()), snapshot.rate(snapshot.repeated()));
         rows = new String[current.rows.length][];
-        note = "Budget ms   30: 33.33   60: 16.67   240: 4.17";
+        note = "100% = one frame including cap wait. Rows overlap.";
         if (single) {
             title = heading + "FROZEN  #" + selected.id() + (window.selected() == snapshot.worst() ? "   Worst work" : "");
             subtitle = fmt("%s    Presents: %d real   %d gen   %d repeat", selected.turning() ? "Turning" :
@@ -142,23 +183,28 @@ public final class ActivityHud {
                     case "counted" -> "count";
                     default -> selected.status(lane);
                 };
-                rows[index] = new String[]{selected.valid(lane) ? millis(selected.time(lane)) : "-",
-                        stats.valid() == 0 ? "-" : millis(stats.mean()), Integer.toString(selected.calls()[slot]), state};
+                rows[index] = new String[]{selected.valid(lane) ? percent(selected.percent(lane)) : "-",
+                        stats.valid() == 0 ? "-" : percent(stats.meanPercent()), Integer.toString(selected.calls()[slot]), state};
                 continue;
             }
             String missing = stats.late() > 0 ? "late" : stats.zero() > 0 ? "zero!" : stats.invalid() > 0 ? "n/a" : stats.dropped() > 0 ? "drop" :
-                    stats.pending() > 0 ? "wait" : lane.gpu && !FrameActivity.detail() && stats.calls() > 0 ? "count" :
+                    stats.pending() > 0 ? "wait" : lane.gpu && stats.calls() > 0 ? "count" :
                     stats.calls() > 0 || lane == CPU ? "n/a" : "-";
-            rows[index] = new String[]{stats.valid() == 0 ? missing : millis(stats.mean()),
-                    stats.valid() == 0 ? "-" : millis(stats.p95()), Integer.toString(stats.calls()),
+            rows[index] = new String[]{stats.valid() == 0 ? missing : percent(stats.meanPercent()),
+                    stats.valid() == 0 ? "-" : percent(stats.p95Percent()), Integer.toString(stats.calls()),
                     stats.valid() + (stats.invalid() + stats.zero() + stats.dropped() > 0 ? "!" : stats.pending() > 0 ? "+" : "")};
         }
-        legend = bad + pending + drops == 0 ? "~ GL estimate    + pending    ! incomplete" :
+        legend = !FrameActivity.detail() ? "GPU timers off. Use /auram gpubench or F3 + Up" :
+                !FrameActivity.supported() ? "GPU timers unavailable. Draw counts only." :
+                bad + pending + drops == 0 ? "~ GL estimates and worker sums can exceed 100%" :
                 fmt("~ GL: %d bad!   %d pending+   %d drop (%d late)", bad, pending, drops, late);
     }
 
     private static String fmt(String format, Object... args) { return String.format(Locale.ROOT, format, args); }
-    private static String millis(double nanos) { return nanos > 0 && nanos < 5000 ? "<0.01" : fmt("%.2f", nanos / 1e6); }
+    static String percent(double share) {
+        if (share > 0 && share < 0.1) return "<0.1%";
+        return share >= 1000 ? ">999%" : fmt("%.1f%%", share);
+    }
 
     private static void draw(GuiGraphics graphics, Page current, int height) {
         var font = Minecraft.getInstance().font;
@@ -166,8 +212,8 @@ public final class ActivityHud {
         graphics.drawString(font, title, 9, 8, 0xf1f7ff);
         graphics.drawString(font, subtitle, 9, 20, 0xb9c8d9);
         graphics.fill(4, 31, WIDTH - 4, 42, 0xff253548);
-        if (single) row(graphics, 33, "Selected ms", new String[]{"Time", "Mean", "Calls", "State"}, 0xdce8f9);
-        else row(graphics, 33, "ms / render", new String[]{"Mean", "p95", "Calls", "Valid"}, 0xdce8f9);
+        if (single) row(graphics, 33, "% of frame", new String[]{"Frame", "Mean", "Calls", "State"}, 0xdce8f9);
+        else row(graphics, 33, "% of frame", new String[]{"Mean", "p95", "Calls", "Valid"}, 0xdce8f9);
         int top = 45;
         for (int index = 0; index < rows.length; index++, top += 11) {
             var lane = current.rows[index];
@@ -187,7 +233,7 @@ public final class ActivityHud {
         graphics.drawString(font, label, 9, top, color);
         for (int column = 0; column < values.length; column++) {
             String value = values[column];
-            graphics.drawString(font, value, 164 + 43 * column - font.width(value), top, column < 2 ? 0xf0f5ff : 0xb9c8d9);
+            graphics.drawString(font, value, 177 + 44 * column - font.width(value), top, column < 2 ? 0xf0f5ff : 0xb9c8d9);
         }
     }
 }
