@@ -7,87 +7,111 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.glfw.GLFW;
 
-import static art.arcane.auramrender.client.performance.FrameActivity.*;
+import java.util.Locale;
+
+import static art.arcane.auramrender.client.performance.FrameActivity.Lane;
+import static art.arcane.auramrender.client.performance.FrameActivity.Lane.*;
 
 @Mod.EventBusSubscriber(modid = AuramRender.MODID, value = Dist.CLIENT)
 public final class ActivityHud {
+    private record Page(String title, Lane... rows) {}
+    private static final Page[] PAGES = {
+            new Page("Frame", WORK, FRAME, WAIT, CPU, TICK, GAME, WORLD, LOD, SHADOW, SWAP),
+            new Page("Present", WORK, FRAME, LIMIT, WAIT, BLIT, PRESENT, FLIP, QUEUE, FLOW, ACQUIRE, SUBMIT, SWAP, ASYNC_SWAP, REST),
+            new Page("World", WORLD, TERRAIN, UPLOAD, LOD, SHADOW, PARTICLES, ATLAS, VAPOR, WEATHER, FLOOD),
+            new Page("GPU estimates", LIGHT, FOG, RAIN, FLOOD_GPU)
+    };
+    private static final int WIDTH = 302;
+    private static int page;
+    private static FrameWindow.Snapshot last;
+    private static String title, subtitle;
+    private static String[][] rows;
+
     private ActivityHud() {}
+
+    public static boolean key(int key, boolean repeat) {
+        if (key == GLFW.GLFW_KEY_Y) {
+            if (!repeat) {
+                FrameActivity.toggle();
+                page = 0;
+                last = null;
+            }
+            return true;
+        }
+        if (!FrameActivity.enabled()) return false;
+        if (key != GLFW.GLFW_KEY_LEFT && key != GLFW.GLFW_KEY_RIGHT) return false;
+        if (!repeat) {
+            page = Math.floorMod(page + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), PAGES.length);
+            last = null;
+        }
+        return true;
+    }
+
     @SubscribeEvent
     public static void render(RenderGuiEvent.Post event) {
-        if (!enabled() || Minecraft.getInstance().level == null) return;
-        GuiGraphics g = event.getGuiGraphics();
-        g.pose().pushPose();
-        float fit = Math.min(1f, g.guiHeight() / (float) (48 + 10 * LANES.length));
-        g.pose().scale(fit, fit, 1);
-        try {
-            g.drawManaged(() -> draw(g));
-        } finally {
-            g.pose().popPose();
+        if (!FrameActivity.enabled() || Minecraft.getInstance().level == null) return;
+        var snapshot = FrameActivity.window.snapshot();
+        if (snapshot == null) return;
+        var current = PAGES[page];
+        if (last != snapshot) {
+            update(snapshot, current);
+            last = snapshot;
+        }
+        var graphics = event.getGuiGraphics();
+        int height = 70 + current.rows.length * 11;
+        float fit = Math.min(1f, Math.min(graphics.guiWidth() / (float) WIDTH, graphics.guiHeight() / (float) (height + 46)));
+        graphics.pose().pushPose();
+        graphics.pose().scale(fit, fit, 1);
+        graphics.pose().translate(0, 46, 0);
+        try { graphics.drawManaged(() -> draw(graphics, current, height)); }
+        finally { graphics.pose().popPose(); }
+    }
+
+    private static void update(FrameWindow.Snapshot snapshot, Page current) {
+        title = fmt("%s  %d/%d     %.1f FPS    %d renders%s", current.title, page + 1, PAGES.length,
+                snapshot.rate(snapshot.renders()), snapshot.renders(), snapshot.truncated() ? "  limited" :
+                        snapshot.duration() < 4_800_000_000L ? "  warming" : "");
+        subtitle = snapshot.real() + snapshot.generated() + snapshot.repeated() == 0 ?
+                fmt("%.1f s   |   No Flow presents observed", snapshot.duration() / 1e9) :
+                fmt("%.1f s   |   Presents/s   %.1f real   %.1f gen   %.1f repeat", snapshot.duration() / 1e9,
+                snapshot.rate(snapshot.real()), snapshot.rate(snapshot.generated()), snapshot.rate(snapshot.repeated()));
+        rows = new String[current.rows.length][];
+        for (int index = 0; index < current.rows.length; index++) {
+            var stats = snapshot.get(current.rows[index]);
+            String missing = stats.pending() > 0 ? "pending" : stats.invalid() > 0 ? "n/a" : "-";
+            rows[index] = new String[]{stats.valid() == 0 ? missing : millis(stats.mean()),
+                    stats.valid() == 0 ? "-" : millis(stats.p95()), Integer.toString(stats.calls()),
+                    stats.valid() + (stats.invalid() > 0 ? "!" : stats.pending() > 0 ? "+" : "")};
         }
     }
-    private static void draw(GuiGraphics g) {
+
+    private static String fmt(String format, Object... args) { return String.format(Locale.ROOT, format, args); }
+    private static String millis(double nanos) { return fmt("%.2f", nanos / 1e6); }
+
+    private static void draw(GuiGraphics graphics, Page current, int height) {
         var font = Minecraft.getInstance().font;
-        long now = System.nanoTime() / BIN;
-        Frame worst = null;
-        long scale = 33_333_334;
-        for (Frame f : history) {
-            if (f == null || f.bin <= now - history.length) continue;
-            if (worst == null || f.ns[0] > worst.ns[0]) worst = f;
-            for (long value : maxima[Math.floorMod(f.bin, history.length)]) scale = Math.max(scale, value);
+        graphics.fill(3, 3, WIDTH - 3, height - 3, 0xe510151d);
+        graphics.drawString(font, title, 9, 8, 0xf1f7ff);
+        graphics.drawString(font, subtitle, 9, 20, 0xb9c8d9);
+        graphics.fill(4, 31, WIDTH - 4, 42, 0xff253548);
+        row(graphics, 33, "ms / render", new String[]{"Mean", "p95", "Calls", "Valid"}, 0xdce8f9);
+        int top = 45;
+        for (int index = 0; index < rows.length; index++, top += 11) {
+            var lane = current.rows[index];
+            row(graphics, top, lane.label, rows[index], lane.color);
         }
-        int right = Math.min(g.guiWidth() - 3, 323);
-        int left = 109, end = right - 65;
-        int rowHeight = Math.max(10, Math.min(12, (g.guiHeight() - 48) / LANES.length));
-        int top = 31;
-        int bottom = top + rowHeight * LANES.length;
-        g.fill(3, 3, right, bottom + 13, 0xde11151b);
-        g.drawString(font, "Frame activity   ·   10 s", 8, 7, 0xffffff);
-        if (worst == null) return;
-        String axis = "log  0–" + Math.round(scale / 1_000_000.0) + " ms";
-        g.drawString(font, axis, right - 5 - font.width(axis), 7, 0xb7c0ca);
-        String motion = worst.moving ? (worst.turning ? "moving + turning" : "moving") : worst.turning ? "turning" : "still";
-        String age = ((now - worst.bin) / 10) + "." + ((now - worst.bin) % 10);
-        g.drawString(font, "Peak " + age + " s ago · " + motion + (worst.wet ? " · wet" : " · dry"), 8, 19, 0xc5ccd5);
-        // A common logarithmic scale keeps sub-millisecond spikes visible beside a long frame.
-        double heightScale = (rowHeight - 1) / Math.log1p(scale / 100_000.0);
-        for (int i = 0; i < history.length; i++) {
-            long bin = now - (history.length - 1 - i);
-            int index = Math.floorMod(bin, history.length);
-            Frame f = history[index];
-            if (f == null || f.bin != bin) continue;
-            int x0 = left + i * (end - left) / history.length;
-            int x1 = left + (i + 1) * (end - left) / history.length;
-            if (f == worst) g.fill(x0, top, Math.max(x0 + 1, x1), bottom, 0xff62646c);
-            for (int row = 0; row < LANES.length; row++) {
-                Lane lane = second.order[row];
-                long value = maxima[index][lane.ordinal()];
-                if (value <= 0) continue;
-                int base = top + (row + 1) * rowHeight - 1;
-                int h = Math.max(1, (int) Math.round(Math.log1p(value / 100_000.0) * heightScale));
-                g.fill(x0, base - h, Math.max(x0 + 1, x1), base, lane.color);
-            }
-        }
-        for (int row = 0; row < LANES.length; row++) {
-            Lane lane = second.order[row];
-            int y = top + row * rowHeight + 1;
-            g.drawString(font, lane.label, 8, y, lane.color);
-            long value = second.ns[lane.ordinal()];
-            String label = !second.ready() ? "…" : value == 0 && (lane == Lane.LIGHT || lane == Lane.FOG || lane == Lane.RAIN || lane == Lane.FLOOD_GPU)
-                    ? "—" : milliseconds(value);
-            g.drawString(font, label, right - 5 - font.width(label), y, lane.color);
-        }
-        g.drawString(font, "−10 s", left, bottom + 1, 0xb7c0ca);
-        g.drawString(font, "now", end - font.width("now"), bottom + 1, 0xb7c0ca);
-        g.drawString(font, "1s max ms", right - 5 - font.width("1s max ms"), bottom + 1, 0xb7c0ca);
+        graphics.drawString(font, "Budget ms   30: 33.33   60: 16.67   240: 4.17", 9, top, 0xa4b4c7);
+        graphics.drawString(font, "F3 + Left/Right: page    + pending   ! invalid", 9, top + 11, 0xc5d5e6);
     }
-    private static String milliseconds(long ns) {
-        if (ns > 0 && ns < 995_000L) {
-            long hundredths = Math.round(ns / 10_000.0);
-            if (hundredths == 0) return "<0.01";
-            return "0." + (hundredths < 10 ? "0" : "") + hundredths;
+
+    private static void row(GuiGraphics graphics, int top, String label, String[] values, int color) {
+        var font = Minecraft.getInstance().font;
+        graphics.drawString(font, label, 9, top, color);
+        for (int column = 0; column < values.length; column++) {
+            String value = values[column];
+            graphics.drawString(font, value, 164 + 43 * column - font.width(value), top, column < 2 ? 0xf0f5ff : 0xb9c8d9);
         }
-        long value = Math.round(ns / 100_000.0);
-        return value / 10 + "." + value % 10;
     }
 }

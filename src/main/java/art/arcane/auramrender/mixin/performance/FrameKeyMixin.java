@@ -1,6 +1,6 @@
 package art.arcane.auramrender.mixin.performance;
 
-import art.arcane.auramrender.client.performance.FrameActivity;
+import art.arcane.auramrender.client.performance.ActivityHud;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
@@ -19,8 +19,7 @@ abstract class FrameKeyMixin {
     }
     @Inject(method = "handleDebugKeys", at = @At("HEAD"), cancellable = true)
     private void auram$toggle(int key, CallbackInfoReturnable<Boolean> ci) {
-        if (key == GLFW.GLFW_KEY_Y && Minecraft.getInstance().screen == null) {
-            if (!auram$repeat) FrameActivity.toggle();
+        if (Minecraft.getInstance().screen == null && ActivityHud.key(key, auram$repeat)) {
             ci.setReturnValue(true);
         }
     }

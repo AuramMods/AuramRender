@@ -10,6 +10,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class WorldTimeMixin {
+    @Unique private long auram$gameStart;
+
+    @Inject(method = "render", at = @At("HEAD"))
+    private void auram$gameBegin(CallbackInfo ci) { auram$gameStart = FrameActivity.start(); }
+
+    @Inject(method = "render", at = @At("RETURN"))
+    private void auram$gameEnd(CallbackInfo ci) { FrameActivity.finish(FrameActivity.Lane.GAME, auram$gameStart); }
+
     @Unique private long auram$renderLevelStart;
 
     @Inject(method = "renderLevel", at = @At("HEAD"))
