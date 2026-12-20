@@ -4,7 +4,7 @@ AuramRender (`auramrender`) owns Auram's FastAnim hooks, shader and renderer com
 
 ## Installation
 
-Install AuramRender 1.0.2 and [AuramAtmos](https://github.com/AuramMods/AuramAtmos) 1.x on **both client and server**. The entity, math, cubic sampling and crystal chest hooks also run on the server. The remaining hooks and all renderer setup run on the client. The third-party compatibility targets are optional and are not bundled.
+Install AuramRender 1.0.3 and [AuramAtmos](https://github.com/AuramMods/AuramAtmos) 1.x on **both client and server**. The entity, math, cubic sampling and crystal chest hooks also run on the server. The remaining hooks and all renderer setup run on the client. The third-party compatibility targets are optional and are not bundled.
 
 For Auram, install [AuramCore](https://github.com/AuramMods/AuramCore) 1.0.431 and Render together. Older Core versions already contain these hooks and must not be combined with Render. Core 1.0.431 won't load without Render. Render depends on Atmos, not Core. Core connects Render's frame timings to Atmos in the same call that installs its radar permissions and biome sampler.
 
@@ -50,7 +50,7 @@ The HUD updates twice per second using up to five seconds (4,096 loops). The win
 
 ## Build and test
 
-Run `./gradlew clean build --no-daemon` from this checkout. Gradle resolves the pinned public dependencies, runs the unit tests and reobfuscates the jars. Install **`build/libs/AuramRender-1.0.2.jar`**, not the slim jar. The production jar includes MixinExtras and MixinSquared through Forge JarJar. FastAnim's MIT notice ships in `META-INF/licenses/fastanim.txt`.
+Run `./gradlew clean build --no-daemon` from this checkout. Gradle resolves the pinned public dependencies, runs the unit tests and reobfuscates the jars. Install **`build/libs/AuramRender-1.0.3.jar`**, not the slim jar. The production jar includes MixinExtras and MixinSquared through Forge JarJar. FastAnim's MIT notice ships in `META-INF/licenses/fastanim.txt`.
 
 Register new hooks in `src/main/resources/mixins.auramrender.json`. Keep client hooks in `client`, and put optional class checks and bytecode adjustments in `RenderMixinPlugin`. The access transformer exposes the state used by Draconic render classification. Keep the mixin processor's refmap and shadow mappings in the production build.
 
