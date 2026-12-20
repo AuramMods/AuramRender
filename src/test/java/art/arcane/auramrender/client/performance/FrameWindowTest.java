@@ -58,4 +58,21 @@ public class FrameWindowTest {
         window.reset();
         assertNull(window.snapshot());
     }
+
+    @Test public void boundsHighRateHistoryAndSeparatesMissingFromInactive() {
+        for (int index = 0; index <= 4100; index++) {
+            var sample = new FrameWindow.Frame(index, index * 100_000L, 0);
+            sample.add(GAME, 70);
+            sample.add(WORLD, 50);
+            if (index == 4100) sample.add(FOG, 0);
+            window.complete(sample, index == 4100 ? 600 * MS : (index + 1) * 100_000L, 20);
+        }
+        var snapshot = window.snapshot();
+        assertTrue(snapshot.truncated());
+        assertEquals(4096, snapshot.renders());
+        assertEquals(5, snapshot.timeline().get(0).id());
+        assertEquals(0, snapshot.get(FOG).valid());
+        assertEquals(1, snapshot.get(FOG).calls());
+        assertEquals(0, snapshot.get(OTHER_QUAD).calls());
+    }
 }

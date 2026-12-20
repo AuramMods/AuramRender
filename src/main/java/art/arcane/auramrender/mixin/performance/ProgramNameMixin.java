@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.gl.shader.ProgramCreator", remap = false)
 abstract class ProgramNameMixin {
-    @Inject(method = "create", at = @At("RETURN"))
+    @Inject(method = "create", at = @At("RETURN"), require = 0)
     private static void auram$name(String name, GlShader[] shaders, CallbackInfoReturnable<Integer> ci) {
         FrameActivity.program(ci.getReturnValueI(), name);
     }

@@ -13,15 +13,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ComputeTimeMixin {
     @Unique private boolean auram$query;
     @Unique private long auram$start;
-    @Inject(method = "dispatch", at = @At("HEAD"))
+    @Inject(method = "dispatch", at = @At("HEAD"), require = 0)
     private void auram$begin(CallbackInfo ci) {
-        var lane = FrameActivity.currentLane();
-        auram$start = lane == FrameActivity.Lane.FLOOD_GPU ? FrameActivity.start() : 0;
-        auram$query = FrameActivity.beginGpu(lane);
+        auram$start = FrameActivity.start();
+        auram$query = FrameActivity.beginProgram(true);
     }
-    @Inject(method = "dispatch", at = @At("RETURN"))
+    @Inject(method = "dispatch", at = @At("RETURN"), require = 0)
     private void auram$end(CallbackInfo ci) {
         FrameActivity.endGpu(auram$query);
-        FrameActivity.finish(FrameActivity.Lane.FLOOD, auram$start);
+        FrameActivity.finish(FrameActivity.Lane.COMPUTE, auram$start);
     }
 }

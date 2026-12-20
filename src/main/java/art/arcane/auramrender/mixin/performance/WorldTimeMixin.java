@@ -22,6 +22,7 @@ abstract class WorldTimeMixin {
 
     @Inject(method = "renderLevel", at = @At("HEAD"))
     private void auram$renderLevelBegin(CallbackInfo ci) {
+        FrameActivity.dimensions();
         auram$renderLevelStart = FrameActivity.start();
     }
 

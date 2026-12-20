@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.irisshaders.iris.pathways.FullScreenQuadRenderer", remap = false)
 abstract class QuadTimeMixin {
     @Unique private boolean auram$query;
-    @Inject(method = "renderQuad", at = @At("HEAD"))
-    private void auram$begin(CallbackInfo ci) { auram$query = FrameActivity.beginProgram(); }
-    @Inject(method = "renderQuad", at = @At("RETURN"))
+    @Inject(method = "renderQuad", at = @At("HEAD"), require = 0)
+    private void auram$begin(CallbackInfo ci) { auram$query = FrameActivity.beginProgram(false); }
+    @Inject(method = "renderQuad", at = @At("RETURN"), require = 0)
     private void auram$end(CallbackInfo ci) { FrameActivity.endGpu(auram$query); }
 }

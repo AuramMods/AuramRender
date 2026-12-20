@@ -1,6 +1,7 @@
 package art.arcane.auramrender.mixin.performance;
 
 import art.arcane.auramrender.client.performance.FrameActivity;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalLongRef;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,6 +18,14 @@ import static art.arcane.auramrender.client.performance.FrameActivity.Lane.*;
 @Pseudo
 @Mixin(targets = "art.arcane.auramflow.display.Display", remap = false)
 abstract class FlowTimeMixin {
+    @Unique private static long auram$source;
+
+    @ModifyExpressionValue(method = "begin", at = @At(value = "INVOKE", target = "Ljava/lang/System;nanoTime()J", ordinal = 0), require = 0)
+    private static long auram$source(long start) {
+        auram$source = start;
+        return start;
+    }
+
     @Unique private static long auram$flow;
     @Unique private long auram$submit;
 
@@ -27,7 +36,10 @@ abstract class FlowTimeMixin {
     private static void auram$end(CallbackInfo ci) { FrameActivity.finish(FLOW, auram$flow); }
 
     @Inject(method = "submit", at = @At("HEAD"), require = 0)
-    private void auram$submitBegin(CallbackInfo ci) { auram$submit = FrameActivity.start(); }
+    private void auram$submitBegin(CallbackInfo ci) {
+        FrameActivity.submitted(auram$source);
+        auram$submit = FrameActivity.start();
+    }
 
     @Inject(method = "submit", at = @At("RETURN"), require = 0)
     private void auram$submitEnd(CallbackInfo ci) { FrameActivity.finish(SUBMIT, auram$submit); }
@@ -72,6 +84,6 @@ abstract class PresenterTimeMixin {
 abstract class PresentationCountMixin {
     @Inject(method = "presented", at = @At("HEAD"), require = 0)
     private void auram$presented(long time, @Coerce Object kind, long source, long ready, long start, float phase, CallbackInfo ci) {
-        FrameActivity.presented(kind);
+        FrameActivity.presented(kind, time, source, ready, start);
     }
 }

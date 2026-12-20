@@ -6,8 +6,11 @@ import net.minecraft.util.Mth;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import art.arcane.auramrender.client.performance.FrameWindow.Frame;
-import java.util.ArrayDeque;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.glfw.GLFW;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import static org.lwjgl.opengl.GL33C.*;
 
@@ -23,21 +26,76 @@ public final class FrameActivity {
         SUBMIT("Flow submit", 0xff96bad7), QUEUE("Replay queue", 0xff96bad7),
         BLIT("Blit to screen", 0xff96bad7), FLOOD("Flood fill · host", 0xffffb957),
         VAPOR("Vapor · host", 0xff8edef2), WEATHER("Weather · host", 0xff629bff),
-        PARTICLES("Particles · host", 0xffe9a1df), LIGHT("Lighting · GPU", 0xffffdf83),
-        FOG("Fog + vapor · GPU", 0xffa5c8fa), RAIN("Rain + post · GPU", 0xff77dca8),
-        FLOOD_GPU("Flood fill · GPU", 0xffeda566),
+        PARTICLES("Particles · host", 0xffe9a1df),
         WORLD("World render · host", 0xff9ed7b5), TICK("Client tick · host", 0xffe6d69c),
         SHADOW("Shadows · host", 0xffbea5f7), TERRAIN("Near terrain · host", 0xffa8c47d),
         UPLOAD("Chunk upload · host", 0xffe29390), LOD("Voxy pipeline", 0xff63c4ac),
         ATLAS("Texture tick · host", 0xffdfbc93), PRESENT("Swap + events · host", 0xff96bad7),
-        LIMIT("FPS limiter · host", 0xffc2a9a1);
+        LIMIT("FPS limiter · host", 0xffc2a9a1),
+        PRE_PIPELINE("Before pipeline", 0xff63c4ac), PIPELINE("Run pipeline", 0xff63c4ac),
+        POST_PIPELINE("After pipeline", 0xff63c4ac), STREAM("Upload stream tick", 0xff63c4ac),
+        BAKERY("Model bakery tick", 0xff63c4ac), PRIMARY("Visibility + update", 0xff63c4ac),
+        DEPTH("Depth / stencil", 0xff63c4ac), HIZ("Hi-Z mip chain", 0xff63c4ac),
+        CAPTURE("LOD view capture", 0xff63c4ac), UPDATE("Direct LOD update", 0xff63c4ac),
+        TRAVERSE("Traversal", 0xff63c4ac), BUILD("Build draw lists", 0xff63c4ac),
+        COVERAGE("Near coverage", 0xff63c4ac), COMMIT("Upload commit", 0xff63c4ac),
+        OPAQUE("Opaque pass", 0xff63c4ac), TEMPORAL("Temporal pass", 0xff63c4ac),
+        TRANSLUCENT("Translucent pass", 0xff63c4ac), CASTERS("Shadow casters", 0xff63c4ac),
+        HANDOFF("Post opaque", 0xff63c4ac), FINISH("Finish / handoff", 0xff63c4ac),
+        SELECT("Planner · worker", 0xffffdb89), MESH("Mesh jobs · worker", 0xffffdb89),
+        FINALIZE("Oculus finalize", 0xffbea5f7), OCCUPANCY("LPV occupancy", 0xffeda566),
+        RF("RF prepare", 0xffeda566), COMPUTE("Iris dispatch", 0xffeda566),
+        LPV_COMPUTE("LPV dispatch", 0xffeda566), LPV_RASTER("LPV draw", 0xffeda566),
+        RF_COMPUTE("RF dispatch", 0xffeda566),
+        LOD_GPU("Voxy inclusive"), DEPTH_GPU("Depth / stencil"), HIZ_GPU("Hi-Z mip chain"),
+        TRAVERSE_GPU("Traversal"), BUILD_GPU("Build draw lists"), OPAQUE_GPU("Opaque pass"),
+        TEMPORAL_GPU("Temporal pass"), TRANSLUCENT_GPU("Translucent pass"), CASTERS_GPU("Voxy casters"),
+        SHADOW_GPU("Oculus shadows"), HANDOFF_GPU("Post opaque"), FINISH_GPU("Finish / handoff"),
+        OCCUPANCY_GPU("LPV occupancy"), FLOOD_GPU("LPV propagation"), RF_GPU("RF prepare"),
+        SKY("D   Sky / exposure", "deferred"), HISTORY("D1 Depth history", "deferred1"),
+        CLOUDS("D2 Clouds / neutral", "deferred2"), DISTANT("D3 Far translucency", "deferred3"),
+        BEHIND("C   Fog behind", "composite"), INPUTS("C1 AO / scatter", "composite1"),
+        LIGHT("C2 Surface lighting", "composite2"), FOG("C3 Clouds / fog", "composite3"),
+        COMBINE("C4 Scene combine", "composite4"), BOUNDS("C5 TAA bounds", "composite5"),
+        RESOLVE("C6 Resolve / motion", "composite6"), BLOOM1("C7 Bloom 1", "composite7"),
+        BLOOM2("C8 Bloom 2", "composite8"), BLOOM3("C9 Bloom 3", "composite9"),
+        BLOOM4("C10 Bloom 4", "composite10"), BLOOM5("C11 Bloom 5", "composite11"),
+        RAIN("C12 Rain / lens", "composite12"), GRADE("C13 Grading", "composite13"),
+        OUTPUT("Final / motion blur", "final"), LPV_DISPATCH("Shadowcomp LPV", "shadowcomp"),
+        SETUP("Setup compute", "setup"),
+        OTHER_QUAD("Other fullscreen"), OTHER_COMPUTE("Other compute");
         final String label;
         final int color;
+        final String program;
+        final boolean gpu;
         Lane(String label, int color) {
             this.label = label;
             this.color = color;
+            program = null;
+            gpu = false;
+        }
+        Lane(String label) { this(label, null); }
+        Lane(String label, String program) {
+            this.label = label;
+            this.program = program;
+            color = 0xff9edcf7;
+            gpu = true;
         }
         boolean always() { return this == TICK || this == LIMIT || this == WAIT; }
+
+        static Lane identify(String name) {
+            if (name == null) return null;
+            String pass = name.substring(name.lastIndexOf('/') + 1);
+            for (Lane lane : values()) if (pass.equals(lane.program)) return lane;
+            return null;
+        }
+
+        static Lane executed(boolean bliss, boolean compute, Lane lane) {
+            if (!bliss || lane == null) return compute ? OTHER_COMPUTE : OTHER_QUAD;
+            boolean dispatch = lane == LPV_DISPATCH || lane == SETUP;
+            if (dispatch == compute) return lane;
+            return compute ? OTHER_COMPUTE : OTHER_QUAD;
+        }
     }
     static final FrameWindow window = new FrameWindow();
     private static final ThreadMXBean cpu = ManagementFactory.getThreadMXBean();
@@ -48,6 +106,7 @@ public final class FrameActivity {
     private static volatile Presentations presentations;
     private static final class Presentations {
         private int real, generated, repeated;
+        private final List<FrameWindow.Present> events = new ArrayList<>();
         private final long since = System.nanoTime();
         private final long[] nanos = new long[Lane.values().length];
         private final int[] counts = new int[nanos.length];
@@ -56,17 +115,22 @@ public final class FrameActivity {
             nanos[lane.ordinal()] += end - start;
             counts[lane.ordinal()]++;
         }
-        synchronized void record(String kind) {
+        synchronized void record(String kind, long time, long source, long submitted, long start) {
+            if (time < since) return;
             switch (kind) {
                 case "REAL" -> real++;
                 case "GENERATED" -> generated++;
                 case "REPEAT" -> repeated++;
+                default -> { return; }
             }
+            if (events.size() < 64) events.add(new FrameWindow.Present(kind, time, source, submitted, start));
         }
         synchronized void drain(Frame target) {
             target.real = real;
             target.generated = generated;
             target.repeated = repeated;
+            target.events = List.copyOf(events);
+            events.clear();
             real = generated = repeated = 0;
             for (Lane lane : BACKGROUND) {
                 int index = lane.ordinal();
@@ -75,7 +139,7 @@ public final class FrameActivity {
             }
         }
     }
-    private static final Lane[] BACKGROUND = {Lane.ASYNC_SWAP, Lane.REST};
+    private static final Lane[] BACKGROUND = {Lane.ASYNC_SWAP, Lane.REST, Lane.SELECT, Lane.MESH};
     public static long backgroundStart() { return presentations == null ? 0 : System.nanoTime(); }
     public static void backgroundEnd(Lane lane, long start) {
         var current = presentations;
@@ -85,18 +149,27 @@ public final class FrameActivity {
         if (Thread.currentThread() == renderThread) finish(Lane.SWAP, start);
         else backgroundEnd(Lane.ASYNC_SWAP, start);
     }
-    public static void presented(Object kind) {
+    public static void presented(Object kind, long time, long source, long submitted, long start) {
         var current = presentations;
-        if (current != null && kind instanceof Enum<?> value) current.record(value.name());
+        if (current != null && kind instanceof Enum<?> value) current.record(value.name(), time, source, submitted, start);
     }
+    public static void submitted(long start) { if (frame != null) frame.flowStart = start; }
     private static long cpuTime() {
         return cpu.isCurrentThreadCpuTimeSupported() ? cpu.getCurrentThreadCpuTime() : -1;
     }
-    private record Query(int id, Frame frame, Lane lane) {}
-    private static final ArrayDeque<Query> pending = new ArrayDeque<>();
-    private static final ArrayDeque<Integer> idle = new ArrayDeque<>();
+    private static final GpuTimers timers = new GpuTimers(new GpuTimers.Clock() {
+        public int create() { return glGenQueries(); }
+        public boolean busy() { return glGetQueryi(GL_TIME_ELAPSED, GL_CURRENT_QUERY) != 0; }
+        public void begin(int id) { glBeginQuery(GL_TIME_ELAPSED, id); }
+        public void end() { glEndQuery(GL_TIME_ELAPSED); }
+        public boolean ready(int id) { return glGetQueryObjecti(id, GL_QUERY_RESULT_AVAILABLE) != 0; }
+        public long read(int id) { return glGetQueryObjectui64(id, GL_QUERY_RESULT); }
+        public void delete(int id) { glDeleteQueries(id); }
+    }, 512);
     private static final Map<Integer, Lane> programs = new HashMap<>();
-    private static Query activeQuery;
+    private static int programId;
+    private static long context;
+    private static boolean detail, supported;
     private static Frame frame;
     private static boolean enabled;
     private static Object world;
@@ -107,14 +180,21 @@ public final class FrameActivity {
     public static boolean enabled() { return enabled; }
     public static void toggle() {
         enabled = !enabled;
+        detail = false;
+        clear();
+    }
+    static boolean detail() { return detail; }
+    static boolean supported() { return supported; }
+    static void toggleDetail() {
+        detail = !detail;
         clear();
     }
     public static void clear() {
         frame = null;
         presentations = null;
         window.reset();
-        while (!pending.isEmpty()) glDeleteQueries(pending.remove().id);
-        while (!idle.isEmpty()) glDeleteQueries(idle.remove());
+        timers.clear(context != 0 && context == GLFW.glfwGetCurrentContext());
+        programId = 0;
         world = null;
     }
     public static void frameStart() {
@@ -122,7 +202,10 @@ public final class FrameActivity {
         var mc = Minecraft.getInstance();
         int newWidth = mc.getWindow().getWidth(), newHeight = mc.getWindow().getHeight();
         boolean newBliss = art.arcane.auram.weather.client.WeatherTexture.isAuramBliss();
-        if (mc.level != world || mc.isPaused() != paused || width != newWidth || height != newHeight || bliss != newBliss) clear();
+        long newContext = GLFW.glfwGetCurrentContext();
+        if (mc.level != world || mc.isPaused() != paused || width != newWidth || height != newHeight
+                || bliss != newBliss || context != newContext) clear();
+        context = newContext;
         width = newWidth;
         height = newHeight;
         paused = mc.isPaused();
@@ -135,7 +218,7 @@ public final class FrameActivity {
         renderThread = Thread.currentThread();
         long now = System.nanoTime();
         long threadTime = cpuTime();
-        collect();
+        if (detail && supported) timers.poll(now);
         var camera = mc.gameRenderer.getMainCamera();
         var pos = camera.getPosition();
         if (frame != null) {
@@ -146,10 +229,15 @@ public final class FrameActivity {
             window.complete(frame, now, threadTime);
         } else {
             presentations = new Presentations();
+            supported = context != 0 && (GL.getCapabilities().OpenGL33 || GL.getCapabilities().GL_ARB_timer_query)
+                    && GL.getCapabilities().glBeginQuery != 0
+                    && GL.getCapabilities().glGetQueryObjectui64v != 0;
         }
         x = pos.x; y = pos.y; z = pos.z;
         yaw = camera.getYRot(); pitch = camera.getXRot();
         frame = new Frame(++nextId, now, threadTime);
+        frame.timed = detail && supported;
+        programId = 0;
     }
     public static long start() { return frame == null || Thread.currentThread() != renderThread ? 0 : System.nanoTime(); }
     public static void cap(int limit) { if (frame != null) frame.cap = limit; }
@@ -163,50 +251,47 @@ public final class FrameActivity {
     public static void beginWait() { if (frame != null) frame.beginWait(System.nanoTime()); }
     public static void endWait() { if (frame != null) frame.endWait(System.nanoTime()); }
     public static void program(int id, String name) {
-        String pass = name.substring(name.lastIndexOf('/') + 1);
-        Lane lane = switch (pass) {
-            case "composite1", "composite2" -> Lane.LIGHT;
-            case "composite", "composite3" -> Lane.FOG;
-            case "composite12" -> Lane.RAIN;
-            case "shadowcomp" -> Lane.FLOOD_GPU;
-            default -> null;
-        };
-        programs.remove(id);
-        if (lane != null) programs.put(id, lane);
+        Lane lane = Lane.identify(name);
+        if (lane == null) programs.remove(id);
+        else programs.put(id, lane);
     }
 
     public static void forget(int id) { programs.remove(id); }
-    public static boolean beginProgram() {
-        return beginGpu(currentLane());
+    public static void use(int id) { if (frame != null) programId = id; }
+    public static boolean beginProgram(boolean compute) {
+        if (frame == null) return false;
+        Lane lane = Lane.executed(bliss, compute, programs.get(programId));
+        programId = 0;
+        return beginGpu(lane);
     }
-    public static Lane currentLane() {
-        if (frame == null || !art.arcane.auram.weather.client.WeatherTexture.isAuramBliss()) return null;
-        return programs.get(glGetInteger(GL_CURRENT_PROGRAM));
+    public static void dimensions() {
+        if (frame == null) return;
+        var target = Minecraft.getInstance().getMainRenderTarget();
+        frame.renderWidth = target.width;
+        frame.renderHeight = target.height;
     }
+    public static void resident(int count) {
+        if (frame != null && Thread.currentThread() == renderThread) frame.resident = count;
+    }
+    public static void targets(int count) {
+        if (frame != null && Thread.currentThread() == renderThread) frame.targets = Math.max(0, frame.targets) + count;
+    }
+    public static void upload(long bytes) {
+        if (frame != null && Thread.currentThread() == renderThread) {
+            frame.uploads++;
+            frame.uploadBytes += bytes;
+        }
+    }
+    public static void draw() { if (frame != null && Thread.currentThread() == renderThread) frame.indirectDraws++; }
     public static boolean beginGpu(Lane lane) {
-        if (lane == null || frame == null || Thread.currentThread() != renderThread) return false;
-        frame.request(lane);
-        if (activeQuery != null || pending.size() >= 96 || glGetQueryi(GL_TIME_ELAPSED, GL_CURRENT_QUERY) != 0) {
-            frame.resolve(lane, -1);
+        if (frame == null || Thread.currentThread() != renderThread) return false;
+        if (!frame.timed) {
+            frame.add(lane, 0);
             return false;
         }
-        int id = idle.isEmpty() ? glGenQueries() : idle.remove();
-        glBeginQuery(GL_TIME_ELAPSED, id);
-        activeQuery = new Query(id, frame, lane);
-        return true;
+        return timers.begin(frame, lane);
     }
     public static void endGpu(boolean started) {
-        if (!started) return;
-        glEndQuery(GL_TIME_ELAPSED);
-        pending.add(activeQuery);
-        activeQuery = null;
-    }
-    private static void collect() {
-        while (!pending.isEmpty()) {
-            var q = pending.peek();
-            if (glGetQueryObjecti(q.id, GL_QUERY_RESULT_AVAILABLE) == 0) break;
-            q.frame.resolve(q.lane, glGetQueryObjectui64(q.id, GL_QUERY_RESULT));
-            idle.add(pending.remove().id);
-        }
+        if (started) timers.end();
     }
 }

@@ -15,15 +15,27 @@ final class FrameWindow {
     private long publishAt, truncatedUntil;
     private Snapshot published;
 
+    record Present(String kind, long time, long source, long submitted, long renderStart) {}
+
     static final class Frame {
         final long id, start, cpuStart;
         private final long[] ns = new long[LANES.length];
         private final int[] calls = new int[LANES.length];
         private final int[] pending = new int[LANES.length];
         private final int[] invalid = new int[LANES.length];
+        private final int[] dropped = new int[LANES.length];
+        private final int[] late = new int[LANES.length];
+        private final int[] zero = new int[LANES.length];
+        long uploadBytes;
+        int uploads, indirectDraws;
+        int resident = -1, targets = -1, renderWidth, renderHeight;
+        private Sample published;
         boolean moving, turning, wet;
         int real, generated, repeated;
+        long flowStart;
+        List<Present> events = List.of();
         int cap;
+        boolean timed;
         private int waitDepth;
         private long waitFrom;
 
@@ -58,10 +70,19 @@ final class FrameWindow {
         }
 
         void resolve(Lane lane, long nanos) {
+            published = null;
             int index = lane.ordinal();
             pending[index]--;
-            if (nanos <= 0 || nanos > WINDOW) invalid[index]++;
+            if (nanos == 0) zero[index]++;
+            else if (nanos < 0 || nanos > 2_000_000_000L) invalid[index]++;
             else ns[index] += nanos;
+        }
+
+        void drop(Lane lane, boolean expired) {
+            published = null;
+            pending[lane.ordinal()]--;
+            dropped[lane.ordinal()]++;
+            if (expired) late[lane.ordinal()]++;
         }
 
         void close(long end, long cpuEnd) {
@@ -71,22 +92,29 @@ final class FrameWindow {
         }
 
         Sample copy() {
-            return new Sample(id, start, ns.clone(), calls.clone(), pending.clone(), invalid.clone(),
-                    real, generated, repeated, cap, moving, turning, wet);
+            if (published == null) published = new Sample(id, start, ns.clone(), calls.clone(), pending.clone(), invalid.clone(),
+                    dropped.clone(), late.clone(), zero.clone(), timed, uploads, uploadBytes, indirectDraws,
+                    resident, targets, renderWidth, renderHeight,
+                    real, generated, repeated, flowStart, events, cap, moving, turning, wet);
+            return published;
         }
     }
 
     record Sample(long id, long start, long[] ns, int[] calls, int[] pending, int[] invalid,
-                  int real, int generated, int repeated, int cap, boolean moving, boolean turning, boolean wet) {
+                  int[] dropped, int[] late, int[] zero, boolean timed, int uploads, long uploadBytes, int indirectDraws,
+                  int resident, int targets, int renderWidth, int renderHeight,
+                  int real, int generated, int repeated, long flowStart, List<Present> events,
+                  int cap, boolean moving, boolean turning, boolean wet) {
         long time(Lane lane) { return ns[lane.ordinal()]; }
         boolean rendered() { return calls[WORLD.ordinal()] > 0 && calls[GAME.ordinal()] > 0; }
         boolean valid(Lane lane) {
             int index = lane.ordinal();
-            return pending[index] == 0 && invalid[index] == 0 && (calls[index] > 0 || lane.always());
+            return (!lane.gpu || timed) && pending[index] == 0 && invalid[index] == 0 && dropped[index] == 0 && zero[index] == 0
+                    && (calls[index] > 0 || lane.always());
         }
     }
 
-    record Stats(double mean, long p95, int valid, int calls, int pending, int invalid) {}
+    record Stats(double mean, long p95, int valid, int calls, int pending, int invalid, int dropped, int late, int zero) {}
 
     record Snapshot(List<Sample> timeline, Stats[] stats, int renders, int real, int generated, int repeated,
                     long duration, int worst, boolean truncated) {
@@ -123,7 +151,7 @@ final class FrameWindow {
         Stats[] stats = new Stats[LANES.length];
         long[] values = new long[renders];
         for (Lane lane : LANES) {
-            int count = 0, calls = 0, pending = 0, invalid = 0;
+            int count = 0, calls = 0, pending = 0, invalid = 0, dropped = 0, late = 0, zero = 0;
             long sum = 0;
             int index = lane.ordinal();
             for (Sample sample : samples) {
@@ -131,13 +159,16 @@ final class FrameWindow {
                 calls += sample.calls[index];
                 pending += sample.pending[index];
                 invalid += sample.invalid[index];
+                dropped += sample.dropped[index];
+                late += sample.late[index];
+                zero += sample.zero[index];
                 if (!sample.valid(lane)) continue;
                 values[count++] = sample.time(lane);
                 sum += sample.time(lane);
             }
             Arrays.sort(values, 0, count);
             stats[index] = new Stats(count == 0 ? 0 : (double) sum / count,
-                    count == 0 ? 0 : values[count - 1 - count / 20], count, calls, pending, invalid);
+                    count == 0 ? 0 : values[count - 1 - count / 20], count, calls, pending, invalid, dropped, late, zero);
         }
         published = new Snapshot(samples, stats, renders, real, generated, repeated,
                 now - samples.get(0).start, worst, now < truncatedUntil);
