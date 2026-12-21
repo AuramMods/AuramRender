@@ -75,6 +75,8 @@
     "performance.ParticleTimeMixin",
     "rendercost.ParticleQueues",
     "rendercost.EmberDepthMixin",
+    "oculus.BorrowedFlywheelProgramMixin",
+    "oculus.FlywheelLayoutMixin",
     "oculus.RenderOrderMixin",
     "oculus.TransformPatcherMixin",
     "itemparticles.BatchResultMixin",

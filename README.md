@@ -10,6 +10,12 @@ For Auram, install [AuramCore](https://github.com/AuramMods/AuramCore) 1.0.431 a
 
 Keep `config/auram/fast-anim.json` unchanged. `{"enabled":true}` enables FastAnim. Missing or invalid settings leave it off. `-Dauram.staticModelCache=on` enables the static face cache, `verify` compares cached results and `off` is the default. Existing cache locations and `auram.*` properties still apply.
 
+## Flywheel instancing with Oculus
+
+On GLA, the main and shadow `iris_instancing` shaders use Flywheel's explicit vertex locations. Binding the terrain format as well assigns unrelated Iris inputs to the same slots and prevents both programs from linking. Other programs and native GL drivers keep their usual attribute bindings.
+
+Oculus owns each `ShaderInstance` it creates for the compatibility bridge. Flywheel's `IrisFlwCompatGlProgram` borrows its program name. On reload, `GlObject.delete` invalidates the wrapper, but its `deleteInternal` must not delete that name a second time. Oculus closes the shader with its pipeline. Ordinary Flywheel programs still own their handles.
+
 ## Oculus shader transforms
 
 Oculus 1.8.0 looks up a program with no active shader stage, then leaves the last stage in the cache key. Render restores the original key before Oculus inserts the transformed source into its 400-entry LRU. A shader pack or debug mode change clears the cache before the next lookup. Dimension changes still rebuild the pipeline, GL objects and world state.
