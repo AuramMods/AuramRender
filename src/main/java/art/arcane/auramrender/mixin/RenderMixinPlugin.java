@@ -13,10 +13,23 @@ import org.spongepowered.asm.service.MixinService;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public final class RenderMixinPlugin implements IMixinConfigPlugin {
+    private static final String PACING_MIXIN = "art.arcane.auramrender.mixin.performance.PacingMixin";
+    private static final String IXERIS = "ixeris";
+
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        return shouldApplyMixin(targetClassName, mixinClassName, RenderMixinPlugin::isModLoaded);
+    }
+
+    static boolean shouldApplyMixin(String targetClassName, String mixinClassName, Predicate<String> modLoaded) {
+        if (mixinClassName.equals(PACING_MIXIN) && modLoaded.test(IXERIS)) {
+            // Ixeris rewrites limitDisplayFPS before this hook is applied, so the wait
+            // injection cannot find its GLFW call and turns the client startup fatal.
+            return false;
+        }
         if (mixinClassName.equals("art.arcane.auramrender.mixin.clientmodel.StaticElementsMixin")
                 || mixinClassName.equals("art.arcane.auramrender.mixin.clientmodel.StaticFaceBakeryMixin")) {
             String mode = System.getProperty("auram.staticModelCache", "off");
@@ -39,6 +52,14 @@ public final class RenderMixinPlugin implements IMixinConfigPlugin {
             return false;
         } catch (IOException error) {
             throw new IllegalStateException("Cannot read " + optionalTarget, error);
+        }
+    }
+
+    private static boolean isModLoaded(String modId) {
+        try {
+            return net.minecraftforge.fml.ModList.get().isLoaded(modId);
+        } catch (IllegalStateException ignored) {
+            return false;
         }
     }
 

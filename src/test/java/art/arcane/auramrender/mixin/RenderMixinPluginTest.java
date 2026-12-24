@@ -5,6 +5,7 @@ import org.junit.Test;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class RenderMixinPluginTest {
@@ -27,5 +28,12 @@ public class RenderMixinPluginTest {
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }
+    }
+
+    @Test
+    public void pacingHookIsDisabledWhenIxerisIsLoaded() {
+        String pacing = "art.arcane.auramrender.mixin.performance.PacingMixin";
+        assertTrue(RenderMixinPlugin.shouldApplyMixin("unused", pacing, id -> false));
+        assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", pacing, id -> id.equals("ixeris")));
     }
 }
