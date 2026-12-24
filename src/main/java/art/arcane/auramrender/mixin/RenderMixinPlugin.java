@@ -5,6 +5,7 @@ import art.arcane.auramrender.compat.lucent.VisibilityOrder;
 import com.bawnorton.mixinsquared.adjuster.MixinAnnotationAdjusterRegistrar;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLLoader;
+import net.minecraftforge.fml.loading.LoadingModList;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -55,13 +56,8 @@ public final class RenderMixinPlugin implements IMixinConfigPlugin {
         }
     }
 
-    private static boolean isModLoaded(String modId) {
-        try {
-            return net.minecraftforge.fml.ModList.get().isLoaded(modId);
-        } catch (IllegalStateException ignored) {
-            return false;
-        }
-    }
+    // Mixins are chosen before Forge builds its ModList. Which mods were found is already known here.
+    private static boolean isModLoaded(String modId) { return LoadingModList.get().getModFileById(modId) != null; }
 
     private static String optionalTarget(String mixinClassName) {
         if (mixinClassName.startsWith("art.arcane.auramrender.mixin.darkmode.")) return "com.buuz135.darkmodeeverywhere.ClassUtil";
