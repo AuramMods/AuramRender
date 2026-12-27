@@ -30,6 +30,24 @@ public class GrassLightingTest {
     }
 
     @Test
+    public void queuedRendererCallRetainsOnlyItsOwnSectionContext() {
+        GrassLighting.clear();
+        var tasks = new ArrayList<Runnable>();
+        long key = SectionPos.asLong(5, 3, -4);
+        CompletableFuture.runAsync(() -> GrassLighting.enqueueLucent(tasks::add, key, () -> {
+            assertTrue(GrassLighting.defer(5, 3, -4));
+            assertFalse(GrassLighting.defer(5, 3, -3));
+            assertTrue(GrassLighting.defer(5, 3, -4));
+        })).join();
+        assertFalse(GrassLighting.defer(5, 3, -4));
+        tasks.get(0).run();
+        assertFalse(GrassLighting.defer(5, 3, -4));
+        var seen = new ArrayList<Long>();
+        GrassLighting.drain(seen::add);
+        assertEquals(java.util.List.of(key), seen);
+    }
+
+    @Test
     public void rejectsPartialOrExtraGeometry() {
         var mesh = new GrassLighting();
         assertFalse(mesh.complete(0));

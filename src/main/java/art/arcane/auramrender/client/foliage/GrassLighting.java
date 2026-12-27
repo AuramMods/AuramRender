@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
 import java.util.function.LongConsumer;
 import java.util.function.ToIntBiFunction;
 
@@ -26,6 +27,10 @@ public final class GrassLighting {
         GrassLighting auram$tracked();
     }
 
+    public static void enqueueLucent(Executor client, long key, Runnable update) {
+        client.execute(() -> fromLucent(key, update));
+    }
+
     public static void fromLucent(long key, Runnable update) {
         Long previous = LUCENT.get();
         LUCENT.set(key);
@@ -37,7 +42,7 @@ public final class GrassLighting {
         }
     }
 
-    // Lucent calls both MC2 callbacks on its own thread. Only pass the key across.
+    // The callbacks may run on the light worker or the client thread. Only queue the key.
     public static boolean defer(int x, int y, int z) {
         Long key = LUCENT.get();
         if (key == null || key != SectionPos.asLong(x, y, z)) return false;
