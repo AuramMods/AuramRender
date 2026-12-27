@@ -28,6 +28,8 @@ MC2 2.3.0 treats terrain redraws as foliage and light updates. With MC2 installe
 
 With Sway 2.4.5 and MC2 2.3.0, a contact force can change every rendered frame. Render skips Sway's identical-state terrain redraw only for eligible plants in a nearby section after both the GPU upload and terrain mesh swap. MC2 still reads the force map for contact and recovery. During handoff, or for plants drawn by terrain, Sway retains its normal redraw.
 
+For Lucent 1.5.5 light changes, Render coalesces the two MC2 callbacks per section and refreshes light on the render thread. Sections made entirely of flat, non-emissive vanilla grass or fern crosses retain their mesh. Render samples each plant half and patches its light coordinates through MC2's region upload only when they change. Pending world changes, mixed foliage, sublevels, different model layouts and uncommitted uploads keep MC2's full rebuild. The queue processes up to 32 sections per frame and yields after a section takes total processing past 1 ms.
+
 When MC2 uploads foliage and asks the terrain renderer to remove its copy, Render ignores the two synchronous callbacks back into MC2 for that same section. This does not clear existing work or change the wind, interaction radius, or mesh budget. To retest, compare **Nearest foliage** in F3+Y over a full 90-second Better Snowy Biomes cycle. Then cross a chunk boundary, walk through grass, and break and replace a plant.
 
 ## Frame diagnostics

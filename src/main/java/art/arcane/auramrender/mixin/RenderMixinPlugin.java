@@ -26,6 +26,10 @@ public final class RenderMixinPlugin implements IMixinConfigPlugin {
     }
 
     static boolean shouldApplyMixin(String targetClassName, String mixinClassName, Predicate<String> modLoaded) {
+        if (mixinClassName.endsWith(".LucentRedrawMixin") || mixinClassName.endsWith(".GrassSectionMixin")
+                || mixinClassName.endsWith(".GrassLightMixin")) {
+            return modLoaded.test("mc2_interactivefoliage") && modLoaded.test("lucent");
+        }
         if (mixinClassName.equals("art.arcane.auramrender.mixin.foliage.SwayRedrawMixin")
                 || mixinClassName.equals("art.arcane.auramrender.mixin.foliage.FoliageSplitAccess")) {
             return modLoaded.test("mc2_interactivefoliage") && modLoaded.test("sway");

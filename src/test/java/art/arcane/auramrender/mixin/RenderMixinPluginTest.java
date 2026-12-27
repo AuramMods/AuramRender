@@ -44,6 +44,16 @@ public class RenderMixinPluginTest {
     }
 
     @Test
+    public void lightHooksRequireBothMc2AndLucent() {
+        for (String hook : List.of("LucentRedrawMixin", "GrassSectionMixin", "GrassLightMixin")) {
+            String name = "art.arcane.auramrender.mixin.foliage." + hook;
+            assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", name, "lucent"::equals));
+            assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", name, "mc2_interactivefoliage"::equals));
+            assertTrue(RenderMixinPlugin.shouldApplyMixin("unused", name, List.of("lucent", "mc2_interactivefoliage")::contains));
+        }
+    }
+
+    @Test
     public void pacingHookIsDisabledWhenIxerisIsLoaded() {
         String pacing = "art.arcane.auramrender.mixin.performance.PacingMixin";
         assertTrue(RenderMixinPlugin.shouldApplyMixin("unused", pacing, id -> false));
