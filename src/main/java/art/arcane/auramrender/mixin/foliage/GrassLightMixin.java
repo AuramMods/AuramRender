@@ -2,7 +2,6 @@ package art.arcane.auramrender.mixin.foliage;
 
 import art.arcane.auramrender.client.foliage.GrassLighting;
 import art.arcane.auramrender.client.foliage.GrassRegion;
-import com.legacy.lucent.core.block_emission.BlockEmissionEngine;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -28,7 +27,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.nio.ByteBuffer;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -43,7 +41,6 @@ abstract class GrassLightMixin {
     @Shadow private static int slotOf(long key) { throw new AssertionError(); }
     @Shadow private static VertexFormat regionFormat() { throw new AssertionError(); }
 
-    @Unique private static final Map<BakedModel, Boolean> auram$crossModels = new IdentityHashMap<>();
     @Unique private static boolean auram$unsupported;
     @Unique private static GrassLighting auram$building;
     @Unique private static GrassRegion auram$region;
@@ -58,30 +55,12 @@ abstract class GrassLightMixin {
                                     VertexConsumer output, RandomSource random, boolean cull, CallbackInfo ci) {
         if (auram$building == null) return;
         if (!(state.is(Blocks.GRASS) || state.is(Blocks.TALL_GRASS) || state.is(Blocks.FERN) || state.is(Blocks.LARGE_FERN))
-                || !auram$crossModels.computeIfAbsent(model, m -> auram$flatCross(m, state))
-                || !auram$building.record(pos, weightScratch.position() / 8)) auram$building = null;
+                || model.useAmbientOcclusion(state, null)) auram$building = null;
+        ((GrassLighting.Writer) output).auram$track(auram$building);
     }
 
-    // A vanilla cross has four unculled, vertical quads. All sixteen vertices
-    // use the light at the plant itself. Reject AO, emissive and custom shapes.
-    @Unique
-    private static boolean auram$flatCross(BakedModel model, BlockState state) {
-        if (model.useAmbientOcclusion(state, null)) return false;
-        var quads = model.getQuads(state, null, RandomSource.create(0));
-        if (quads.size() != 4) return false;
-        for (var quad : quads) {
-            int[] vertices = quad.getVertices();
-            if (vertices.length != 32 || quad.isShade() || !quad.getDirection().getAxis().isHorizontal()
-                    || BlockEmissionEngine.calcLight(0, quad) != 0) return false;
-            for (int v = 0; v < 32; v += 8) {
-                float x = Float.intBitsToFloat(vertices[v]);
-                float z = Float.intBitsToFloat(vertices[v + 2]);
-                if (!(x > 0 && x < 1 && z > 0 && z < 1) || vertices[v + 6] != 0) return false;
-            }
-        }
-        return true;
-    }
-
+    // Missing samples (AO, side faces, baked emission, custom writers, etc.)
+    // leave the section on MC2's normal rebuild path.
     @Inject(method = "putSection", at = @At("HEAD"))
     private static void auram$attach(long key, @Coerce Object section, CallbackInfo ci) {
         if (auram$building != null && auram$building.complete(weightScratch.remaining() / 8)) {
@@ -93,7 +72,6 @@ abstract class GrassLightMixin {
     @Inject(method = "discardAll", at = @At("HEAD"))
     private static void auram$reset(CallbackInfo ci) {
         GrassLighting.clear();
-        auram$crossModels.clear();
         auram$building = null;
     }
 

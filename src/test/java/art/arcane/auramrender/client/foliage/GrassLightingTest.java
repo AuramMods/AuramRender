@@ -33,27 +33,47 @@ public class GrassLightingTest {
     public void rejectsPartialOrExtraGeometry() {
         var mesh = new GrassLighting();
         assertFalse(mesh.complete(0));
-        assertTrue(mesh.record(BlockPos.ZERO, 0));
-        assertFalse(mesh.record(BlockPos.ZERO, 12));
+        for (int i = 0; i < 4; i++) mesh.recordQuad(BlockPos.ZERO, BlockPos.ZERO);
+        assertTrue(mesh.complete(16));
         assertFalse(mesh.complete(12));
         assertFalse(mesh.complete(20));
+    }
+
+    @Test
+    public void usesThePlantStateEvenWhenAQuadSamplesAcrossASectionBoundary() {
+        var mesh = new GrassLighting();
+        var top = new BlockPos(-1, 79, 2);
+        mesh.recordQuad(top, top);
+        mesh.recordQuad(top, top.above());
+        mesh.recordQuad(top, top);
+        var data = ByteBuffer.allocate(12 * 40);
+        assertTrue(mesh.update(data, 40, 24, (plant, sample) -> {
+            assertEquals(top, plant);
+            return sample.equals(top) ? 64 : 128;
+        }));
+        for (int v = 0; v < 12; v++) assertEquals(v / 4 == 1 ? 128 : 64, data.getInt(v * 40 + 24));
     }
 
     @Test
     public void updatesOnlyLightBytesAndRestoresEachHalfIndependently() {
         var mesh = new GrassLighting();
         var lower = new BlockPos(-11, 64, -4);
-        assertTrue(mesh.record(lower, 0));
-        assertTrue(mesh.record(lower.above(), 16));
-        assertTrue(mesh.complete(32));
+        for (int i = 0; i < 12; i++) mesh.recordQuad(lower, lower);
+        for (int i = 0; i < 20; i++) mesh.recordQuad(lower.above(), lower.above());
+        assertTrue(mesh.complete(128));
         for (int stride : new int[]{40, 60}) {
-            var data = ByteBuffer.allocate(32 * stride).order(ByteOrder.nativeOrder());
+            var data = ByteBuffer.allocate(128 * stride).order(ByteOrder.nativeOrder());
             var expected = ByteBuffer.allocate(data.capacity()).order(ByteOrder.nativeOrder());
-            for (int i = 0; i < 32; i++) expected.putInt(i * stride + 24, i < 16 ? 0xF00080 : 0xF00060);
-            assertTrue(mesh.update(data, stride, 24, p -> p.equals(lower) ? 0xF00080 : 0xF00060));
+            for (int i = 0; i < 128; i++) expected.putInt(i * stride + 24, i < 48 ? 0xF00080 : 0xF00060);
+            assertTrue(mesh.update(data, stride, 24, (plant, p) -> p.equals(lower) ? 0xF00080 : 0xF00060));
             assertEquals(expected, data);
-            assertFalse(mesh.update(data, stride, 24, p -> p.equals(lower) ? 0xF00080 : 0xF00060));
-            assertTrue(mesh.update(data, stride, 24, p -> 0));
+            var samples = new ArrayList<BlockPos>();
+            assertFalse(mesh.update(data, stride, 24, (plant, p) -> {
+                samples.add(p.immutable());
+                return p.equals(lower) ? 0xF00080 : 0xF00060;
+            }));
+            assertEquals(java.util.List.of(lower, lower.above()), samples);
+            assertTrue(mesh.update(data, stride, 24, (plant, p) -> 0));
             assertEquals(ByteBuffer.allocate(data.capacity()), data);
         }
     }

@@ -45,7 +45,7 @@ public class RenderMixinPluginTest {
 
     @Test
     public void lightHooksRequireBothMc2AndLucent() {
-        for (String hook : List.of("LucentRedrawMixin", "GrassSectionMixin", "GrassLightMixin")) {
+        for (String hook : List.of("LucentRedrawMixin", "GrassSectionMixin", "GrassLightMixin", "GrassQuadMixin", "GrassWriterMixin")) {
             String name = "art.arcane.auramrender.mixin.foliage." + hook;
             assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", name, "lucent"::equals));
             assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", name, "mc2_interactivefoliage"::equals));

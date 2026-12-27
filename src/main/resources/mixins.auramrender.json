@@ -43,6 +43,8 @@
     "foliage.SwayRedrawMixin",
     "foliage.LucentRedrawMixin",
     "foliage.GrassSectionMixin",
+    "foliage.GrassWriterMixin",
+    "foliage.GrassQuadMixin",
     "foliage.GrassLightMixin",
     "foliage.FoliageModelDataMixin",
     "embeddium.MeshRenderLayersMixin",

@@ -27,6 +27,7 @@ public final class RenderMixinPlugin implements IMixinConfigPlugin {
 
     static boolean shouldApplyMixin(String targetClassName, String mixinClassName, Predicate<String> modLoaded) {
         if (mixinClassName.endsWith(".LucentRedrawMixin") || mixinClassName.endsWith(".GrassSectionMixin")
+                || mixinClassName.endsWith(".GrassQuadMixin") || mixinClassName.endsWith(".GrassWriterMixin")
                 || mixinClassName.endsWith(".GrassLightMixin")) {
             return modLoaded.test("mc2_interactivefoliage") && modLoaded.test("lucent");
         }

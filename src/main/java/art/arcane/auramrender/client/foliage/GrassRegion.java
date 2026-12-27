@@ -33,7 +33,9 @@ public final class GrassRegion {
         int step = stride.getInt(section);
         if (step < 4 || offset < 0 || offset + 4 > step || vertices.position() != 0
                 || vertices.remaining() % step != 0 || !lighting.complete(vertices.remaining() / step)) return false;
-        return !lighting.update(vertices, step, offset, pos -> LevelRenderer.getLightColor(level, pos)) || (boolean) patch.invoke(region, slot, section);
+        return !lighting.update(vertices, step, offset, (plant, pos) ->
+                LevelRenderer.getLightColor(level, level.getBlockState(plant), pos))
+                || (boolean) patch.invoke(region, slot, section);
     }
 
     public interface Mesh {
