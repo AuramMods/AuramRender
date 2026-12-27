@@ -1,5 +1,6 @@
 package art.arcane.auramrender.client.foliage;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.junit.Test;
 
 import java.util.concurrent.CompletableFuture;
@@ -9,6 +10,17 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class FoliageHandoffTest {
+    @Test
+    public void contactRequiresBothUploadAndCompletedTerrainSwapForThisSection() {
+        var swapped = new LongOpenHashSet(new long[] {12L});
+        assertFalse(FoliageHandoff.ownsContact(13, true, true, swapped));
+        assertFalse(FoliageHandoff.ownsContact(12, true, false, swapped));
+        assertFalse(FoliageHandoff.ownsContact(12, false, true, swapped));
+        assertTrue(FoliageHandoff.ownsContact(12, true, true, swapped));
+        swapped.remove(12L);
+        assertFalse(FoliageHandoff.ownsContact(12, true, true, swapped));
+    }
+
     @Test
     public void onlyIgnoresTheUploadedSectionOnTheCallingThread() {
         FoliageHandoff.rebuildTerrain(-16, -4, 8, () -> {

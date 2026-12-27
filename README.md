@@ -26,6 +26,8 @@ Only composite, compute and ordinary vanilla transforms qualify. Sodium reads am
 
 MC2 2.3.0 treats terrain redraws as foliage and light updates. With MC2 installed, Render lets Minecraft read biome packets and refresh its tint caches, but skips the final terrain redraw loop if every column has identical biomes. It compares all 64 cells per section using the old and newly decoded palettes. A changed cell, missing chunk, or in-place palette update keeps the full redraw, including neighbors.
 
+With Sway 2.4.5 and MC2 2.3.0, a contact force can change every rendered frame. Render skips Sway's identical-state terrain redraw only for eligible plants in a nearby section after both the GPU upload and terrain mesh swap. MC2 still reads the force map for contact and recovery. During handoff, or for plants drawn by terrain, Sway retains its normal redraw.
+
 When MC2 uploads foliage and asks the terrain renderer to remove its copy, Render ignores the two synchronous callbacks back into MC2 for that same section. This does not clear existing work or change the wind, interaction radius, or mesh budget. To retest, compare **Nearest foliage** in F3+Y over a full 90-second Better Snowy Biomes cycle. Then cross a chunk boundary, walk through grass, and break and replace a plant.
 
 ## Frame diagnostics

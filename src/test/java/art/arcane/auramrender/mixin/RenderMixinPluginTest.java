@@ -34,6 +34,16 @@ public class RenderMixinPluginTest {
     }
 
     @Test
+    public void contactHooksNeedBothFoliageMods() {
+        for (String hook : List.of("SwayRedrawMixin", "FoliageSplitAccess")) {
+            String name = "art.arcane.auramrender.mixin.foliage." + hook;
+            assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", name, "sway"::equals));
+            assertFalse(RenderMixinPlugin.shouldApplyMixin("unused", name, "mc2_interactivefoliage"::equals));
+            assertTrue(RenderMixinPlugin.shouldApplyMixin("unused", name, List.of("sway", "mc2_interactivefoliage")::contains));
+        }
+    }
+
+    @Test
     public void pacingHookIsDisabledWhenIxerisIsLoaded() {
         String pacing = "art.arcane.auramrender.mixin.performance.PacingMixin";
         assertTrue(RenderMixinPlugin.shouldApplyMixin("unused", pacing, id -> false));

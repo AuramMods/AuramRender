@@ -39,6 +39,8 @@
     "foliage.BiomeRefreshMixin",
     "foliage.FoliageDirtySectionsMixin",
     "foliage.FoliageUploadMixin",
+    "foliage.FoliageSplitAccess",
+    "foliage.SwayRedrawMixin",
     "foliage.FoliageModelDataMixin",
     "embeddium.MeshRenderLayersMixin",
     "terramity.ChthonianVoidRendererMixin",

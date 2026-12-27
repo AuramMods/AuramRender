@@ -26,6 +26,10 @@ public final class RenderMixinPlugin implements IMixinConfigPlugin {
     }
 
     static boolean shouldApplyMixin(String targetClassName, String mixinClassName, Predicate<String> modLoaded) {
+        if (mixinClassName.equals("art.arcane.auramrender.mixin.foliage.SwayRedrawMixin")
+                || mixinClassName.equals("art.arcane.auramrender.mixin.foliage.FoliageSplitAccess")) {
+            return modLoaded.test("mc2_interactivefoliage") && modLoaded.test("sway");
+        }
         if (mixinClassName.equals(PACING_MIXIN) && modLoaded.test(IXERIS)) {
             // Ixeris rewrites limitDisplayFPS before this hook is applied, so the wait
             // injection cannot find its GLFW call and turns the client startup fatal.
