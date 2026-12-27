@@ -66,7 +66,7 @@ The HUD updates twice per second using up to five seconds (4,096 loops). **100% 
 
 ## Build and test
 
-Run `./gradlew clean build --no-daemon` from this checkout. Gradle resolves the pinned public dependencies, runs the unit tests and reobfuscates the jars. Install **`build/libs/AuramRender-1.0.5.jar`**, not the slim jar. The production jar includes MixinExtras and MixinSquared through Forge JarJar. FastAnim's MIT notice ships in `META-INF/licenses/fastanim.txt`.
+Run `./gradlew clean build --no-daemon` from this checkout. Gradle resolves the pinned public dependencies, runs the unit tests and reobfuscates the jars. Install **`build/libs/AuramRender-1.0.8.jar`**, not the slim jar. The production jar includes MixinExtras and MixinSquared through Forge JarJar. FastAnim's MIT notice ships in `META-INF/licenses/fastanim.txt`.
 
 Register new hooks in `src/main/resources/mixins.auramrender.json`. Keep client hooks in `client`, and put optional class checks and bytecode adjustments in `RenderMixinPlugin`. The access transformer exposes the state used by Draconic render classification. Keep the mixin processor's refmap and shadow mappings in the production build.
 
